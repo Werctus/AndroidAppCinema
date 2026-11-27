@@ -20,10 +20,13 @@ interface CinemaApi {
     @GET("api/public/movies/genres")
     suspend fun getGenres(): List<GenreDto>
 
+    @GET("api/public/movies/{id}")
+    suspend fun getMovieById(@Path("id") movieId: Long): MovieDto
+
     @GET("api/public/movies/{id}/sessions")
     suspend fun getSessions(
         @Path("id") movieId: Long,
-        @Query("date") date: String
+        @Query("date") date: String? = null
     ): List<SessionDto>
 
     @GET("api/public/sessions/{id}/seats")

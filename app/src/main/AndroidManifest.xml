@@ -33,5 +33,10 @@
             android:name=".ui.main.MainActivity"
             android:exported="false" />
 
+        <!-- Детали фильма и расписание сеансов -->
+        <activity
+            android:name=".ui.movie.MovieDetailActivity"
+            android:exported="false" />
+
     </application>
 </manifest>

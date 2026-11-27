@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.cinemaclient.data.model.MovieDto
 import com.example.cinemaclient.ui.auth.LoginActivity
+import com.example.cinemaclient.ui.movie.MovieDetailActivity
 import com.example.cinemaclient.ui.theme.CinemaClientTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -50,7 +51,10 @@ class MainActivity : ComponentActivity() {
                 MoviesCatalogScreen(
                     viewModel = viewModel,
                     onMovieClick = { movie ->
-                        Toast.makeText(this, "Выбран фильм: ${movie.title}", Toast.LENGTH_SHORT).show()
+                        val intent = Intent(this, MovieDetailActivity::class.java).apply {
+                            putExtra(MovieDetailActivity.EXTRA_MOVIE_ID, movie.id)
+                        }
+                        startActivity(intent)
                     },
                     onLoggedOut = {
                         startActivity(Intent(this, LoginActivity::class.java))

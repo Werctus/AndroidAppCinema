@@ -6,6 +6,8 @@ data class MovieDto(
     val duration: Int,
     val ageRating: String?,
     val releaseDate: String? = null,
+    val endDate: String? = null,
+    val description: String? = null,
     val posterUrl: String?,
     val genres: List<String>?
 )

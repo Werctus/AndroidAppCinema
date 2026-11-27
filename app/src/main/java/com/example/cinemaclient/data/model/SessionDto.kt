@@ -6,7 +6,8 @@ data class SessionDto(
     val hallName: String,
     val startTime: String,
     val price: Double,
-    val format: String
+    val format: String,
+    val duration: Int? = null
 )
 
 data class SessionSeatsResponse(
