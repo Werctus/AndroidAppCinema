@@ -75,4 +75,7 @@ dependencies {
     // Загрузка изображений (Coil) и расширенные иконки Material
     implementation("io.coil-kt:coil-compose:2.6.0")
     implementation("androidx.compose.material:material-icons-extended")
+
+    // Генерация QR-кода (ZXing)
+    implementation("com.google.zxing:core:3.5.3")
 }

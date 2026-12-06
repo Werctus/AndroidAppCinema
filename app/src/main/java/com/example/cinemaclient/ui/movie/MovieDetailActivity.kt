@@ -1,7 +1,7 @@
 package com.example.cinemaclient.ui.movie
 
+import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.cinemaclient.data.model.MovieDto
 import com.example.cinemaclient.data.model.SessionDto
+import com.example.cinemaclient.ui.booking.SeatSelectionActivity
 import com.example.cinemaclient.ui.theme.CinemaClientTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -59,11 +60,10 @@ class MovieDetailActivity : ComponentActivity() {
                     viewModel = viewModel,
                     onBackClick = { finish() },
                     onSessionClick = { session ->
-                        Toast.makeText(
-                            this,
-                            "Сеанс #${session.id}: ${session.hallName}, ${formatSessionTime(session.startTime)}",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        val intent = Intent(this, SeatSelectionActivity::class.java).apply {
+                            putExtra(SeatSelectionActivity.EXTRA_SESSION_ID, session.id)
+                        }
+                        startActivity(intent)
                     }
                 )
             }

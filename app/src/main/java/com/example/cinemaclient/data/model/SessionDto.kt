@@ -1,5 +1,7 @@
 package com.example.cinemaclient.data.model
 
+import com.google.gson.annotations.SerializedName
+
 data class SessionDto(
     val id: Long,
     val movieTitle: String,
@@ -30,5 +32,6 @@ data class SeatDto(
     val seatNumber: Int,
     val seatType: String,
     val price: Double,
+    @SerializedName(value = "isAvailable", alternate = ["available"])
     val isAvailable: Boolean
 )

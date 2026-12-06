@@ -38,5 +38,10 @@
             android:name=".ui.movie.MovieDetailActivity"
             android:exported="false" />
 
+        <!-- Выбор мест на схеме зала и бронирование -->
+        <activity
+            android:name=".ui.booking.SeatSelectionActivity"
+            android:exported="false" />
+
     </application>
 </manifest>
