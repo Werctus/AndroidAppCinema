@@ -17,6 +17,13 @@ import javax.inject.Singleton
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = Constants.PREFS_NAME)
 
+data class UserProfileLocal(
+    val email: String?,
+    val firstName: String?,
+    val lastName: String?,
+    val role: String?
+)
+
 @Singleton
 class TokenManager @Inject constructor(
     @ApplicationContext private val context: Context
@@ -24,14 +31,27 @@ class TokenManager @Inject constructor(
     private val tokenKey = stringPreferencesKey(Constants.KEY_AUTH_TOKEN)
     private val roleKey = stringPreferencesKey(Constants.KEY_USER_ROLE)
     private val userIdKey = longPreferencesKey("user_id")
+    private val emailKey = stringPreferencesKey("user_email")
+    private val firstNameKey = stringPreferencesKey("user_first_name")
+    private val lastNameKey = stringPreferencesKey("user_last_name")
 
     val authToken: Flow<String?> = context.dataStore.data.map { prefs -> prefs[tokenKey] }
 
-    suspend fun saveAuthData(token: String, userId: Long?, role: String?) {
+    suspend fun saveAuthData(
+        token: String,
+        userId: Long?,
+        role: String?,
+        email: String? = null,
+        firstName: String? = null,
+        lastName: String? = null
+    ) {
         context.dataStore.edit { prefs ->
             prefs[tokenKey] = token
             userId?.let { prefs[userIdKey] = it }
             role?.let { prefs[roleKey] = it }
+            email?.let { prefs[emailKey] = it }
+            firstName?.let { prefs[firstNameKey] = it }
+            lastName?.let { prefs[lastNameKey] = it }
         }
     }
 
@@ -41,6 +61,16 @@ class TokenManager @Inject constructor(
 
     suspend fun getRole(): String? {
         return context.dataStore.data.first()[roleKey]
+    }
+
+    suspend fun getUserProfile(): UserProfileLocal {
+        val prefs = context.dataStore.data.first()
+        return UserProfileLocal(
+            email = prefs[emailKey],
+            firstName = prefs[firstNameKey],
+            lastName = prefs[lastNameKey],
+            role = prefs[roleKey]
+        )
     }
 
     suspend fun clear() {

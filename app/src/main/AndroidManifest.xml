@@ -43,5 +43,10 @@
             android:name=".ui.booking.SeatSelectionActivity"
             android:exported="false" />
 
+        <!-- Личный кабинет и история бронирований -->
+        <activity
+            android:name=".ui.profile.ProfileActivity"
+            android:exported="false" />
+
     </application>
 </manifest>

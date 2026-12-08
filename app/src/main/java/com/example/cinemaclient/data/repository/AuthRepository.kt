@@ -18,7 +18,14 @@ class AuthRepository @Inject constructor(
     suspend fun login(email: String, password: String): Result<AuthResponse> {
         return try {
             val response = api.login(LoginRequest(email, password))
-            tokenManager.saveAuthData(response.token, response.userId, response.role)
+            tokenManager.saveAuthData(
+                token = response.token,
+                userId = response.userId,
+                role = response.role,
+                email = response.email ?: email,
+                firstName = response.firstName,
+                lastName = response.lastName
+            )
             Result.success(response)
         } catch (e: Exception) {
             Result.failure(e)
@@ -42,6 +49,8 @@ class AuthRepository @Inject constructor(
     val authToken: Flow<String?> = tokenManager.authToken
 
     suspend fun getToken(): String? = tokenManager.getToken()
+
+    suspend fun getUserProfile() = tokenManager.getUserProfile()
 
     suspend fun logout() {
         tokenManager.clear()

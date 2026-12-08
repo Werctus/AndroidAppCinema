@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
@@ -35,6 +36,7 @@ import coil.compose.AsyncImage
 import com.example.cinemaclient.data.model.MovieDto
 import com.example.cinemaclient.ui.auth.LoginActivity
 import com.example.cinemaclient.ui.movie.MovieDetailActivity
+import com.example.cinemaclient.ui.profile.ProfileActivity
 import com.example.cinemaclient.ui.theme.CinemaClientTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -56,6 +58,9 @@ class MainActivity : ComponentActivity() {
                         }
                         startActivity(intent)
                     },
+                    onProfileClick = {
+                        startActivity(Intent(this, ProfileActivity::class.java))
+                    },
                     onLoggedOut = {
                         startActivity(Intent(this, LoginActivity::class.java))
                         finish()
@@ -71,6 +76,7 @@ class MainActivity : ComponentActivity() {
 fun MoviesCatalogScreen(
     viewModel: MoviesViewModel,
     onMovieClick: (MovieDto) -> Unit,
+    onProfileClick: () -> Unit,
     onLoggedOut: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -82,6 +88,9 @@ fun MoviesCatalogScreen(
                 actions = {
                     IconButton(onClick = { viewModel.loadCatalog() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Обновить")
+                    }
+                    IconButton(onClick = onProfileClick) {
+                        Icon(Icons.Default.Person, contentDescription = "Личный кабинет")
                     }
                     IconButton(onClick = { viewModel.logout(onLoggedOut) }) {
                         Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Выйти")
