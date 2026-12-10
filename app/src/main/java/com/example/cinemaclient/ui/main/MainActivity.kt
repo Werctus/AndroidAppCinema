@@ -61,6 +61,9 @@ class MainActivity : ComponentActivity() {
                     onProfileClick = {
                         startActivity(Intent(this, ProfileActivity::class.java))
                     },
+                    onLoginClick = {
+                        startActivity(Intent(this, LoginActivity::class.java))
+                    },
                     onLoggedOut = {
                         startActivity(Intent(this, LoginActivity::class.java))
                         finish()
@@ -77,9 +80,11 @@ fun MoviesCatalogScreen(
     viewModel: MoviesViewModel,
     onMovieClick: (MovieDto) -> Unit,
     onProfileClick: () -> Unit,
+    onLoginClick: () -> Unit,
     onLoggedOut: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val isLoggedIn by viewModel.isLoggedIn.collectAsState()
 
     Scaffold(
         topBar = {
@@ -89,11 +94,17 @@ fun MoviesCatalogScreen(
                     IconButton(onClick = { viewModel.loadCatalog() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Обновить")
                     }
-                    IconButton(onClick = onProfileClick) {
-                        Icon(Icons.Default.Person, contentDescription = "Личный кабинет")
-                    }
-                    IconButton(onClick = { viewModel.logout(onLoggedOut) }) {
-                        Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Выйти")
+                    if (isLoggedIn) {
+                        IconButton(onClick = onProfileClick) {
+                            Icon(Icons.Default.Person, contentDescription = "Личный кабинет")
+                        }
+                        IconButton(onClick = { viewModel.logout(onLoggedOut) }) {
+                            Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = "Выйти")
+                        }
+                    } else {
+                        TextButton(onClick = onLoginClick) {
+                            Text("Войти")
+                        }
                     }
                 }
             )

@@ -1,5 +1,6 @@
 package com.example.cinemaclient.ui.booking
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.cinemaclient.data.model.SeatDto
+import com.example.cinemaclient.ui.auth.LoginActivity
 import com.example.cinemaclient.ui.theme.CinemaClientTheme
 import com.example.cinemaclient.util.QrCodeHelper
 import dagger.hilt.android.AndroidEntryPoint
@@ -62,7 +64,10 @@ class SeatSelectionActivity : ComponentActivity() {
                 SeatSelectionScreen(
                     viewModel = viewModel,
                     sessionId = sessionId,
-                    onBackClick = { finish() }
+                    onBackClick = { finish() },
+                    onLoginRequired = {
+                        startActivity(Intent(this, LoginActivity::class.java))
+                    }
                 )
             }
         }
@@ -74,7 +79,8 @@ class SeatSelectionActivity : ComponentActivity() {
 fun SeatSelectionScreen(
     viewModel: SeatSelectionViewModel,
     sessionId: Long,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    onLoginRequired: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val bookingFlowState by viewModel.bookingFlowState.collectAsState()
@@ -268,6 +274,29 @@ fun SeatSelectionScreen(
 
     // Диалоги оплаты и показа билета с QR-кодом
     when (val flow = bookingFlowState) {
+        is BookingFlowState.AuthRequired -> {
+            AlertDialog(
+                onDismissRequest = { viewModel.resetBookingFlow() },
+                title = { Text("Требуется авторизация") },
+                text = {
+                    Text("Гости могут просматривать афишу и свободные места. Чтобы забронировать билеты, войдите или зарегистрируйтесь.")
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        viewModel.resetBookingFlow()
+                        onLoginRequired()
+                    }) {
+                        Text("Войти")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { viewModel.resetBookingFlow() }) {
+                        Text("Отмена")
+                    }
+                }
+            )
+        }
+
         is BookingFlowState.PendingPayment -> {
             AlertDialog(
                 onDismissRequest = { viewModel.resetBookingFlow() },

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.cinemaclient.data.model.BookingResponse
 import com.example.cinemaclient.data.model.SeatDto
 import com.example.cinemaclient.data.model.SessionSeatsResponse
+import com.example.cinemaclient.data.repository.AuthRepository
 import com.example.cinemaclient.data.repository.BookingRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +32,7 @@ sealed interface SeatSelectionUiState {
 
 sealed interface BookingFlowState {
     object Idle : BookingFlowState
+    object AuthRequired : BookingFlowState
     data class PendingPayment(val booking: BookingResponse) : BookingFlowState
     data class ConfirmedTicket(val booking: BookingResponse) : BookingFlowState
     data class Error(val message: String) : BookingFlowState
@@ -38,7 +40,8 @@ sealed interface BookingFlowState {
 
 @HiltViewModel
 class SeatSelectionViewModel @Inject constructor(
-    private val bookingRepository: BookingRepository
+    private val bookingRepository: BookingRepository,
+    private val authRepository: AuthRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<SeatSelectionUiState>(SeatSelectionUiState.Loading)
@@ -83,6 +86,12 @@ class SeatSelectionViewModel @Inject constructor(
         if (current.selectedSeatIds.isEmpty() || current.isSubmitting) return
 
         viewModelScope.launch {
+            val token = authRepository.getToken()
+            if (token.isNullOrBlank()) {
+                _bookingFlowState.value = BookingFlowState.AuthRequired
+                return@launch
+            }
+
             _uiState.value = current.copy(isSubmitting = true)
             bookingRepository.createBooking(currentSessionId, current.selectedSeatIds.toList())
                 .onSuccess { booking ->

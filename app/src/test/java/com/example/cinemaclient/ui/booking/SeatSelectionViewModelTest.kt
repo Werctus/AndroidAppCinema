@@ -6,6 +6,7 @@ import com.example.cinemaclient.data.model.SeatDto
 import com.example.cinemaclient.data.model.SeatInfo
 import com.example.cinemaclient.data.model.SessionSeatsResponse
 import com.example.cinemaclient.data.model.TicketInfo
+import com.example.cinemaclient.data.repository.AuthRepository
 import com.example.cinemaclient.data.repository.BookingRepository
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -23,6 +24,7 @@ class SeatSelectionViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val bookingRepository: BookingRepository = mockk()
+    private val authRepository: AuthRepository = mockk()
 
     private val seatStandardFree = SeatDto(101L, 1, 1, "STANDARD", 350.0, true)
     private val seatStandardOccupied = SeatDto(102L, 1, 2, "STANDARD", 350.0, false)
@@ -46,7 +48,7 @@ class SeatSelectionViewModelTest {
     fun `toggleSeat selects available seats and ignores occupied seats`() = runTest {
         coEvery { bookingRepository.getSessionSeats(10L) } returns Result.success(sampleSessionSeats)
 
-        val viewModel = SeatSelectionViewModel(bookingRepository)
+        val viewModel = SeatSelectionViewModel(bookingRepository, authRepository)
         viewModel.loadSeats(10L)
 
         viewModel.toggleSeat(seatStandardOccupied) // Занятое место не должно добавиться
@@ -71,11 +73,12 @@ class SeatSelectionViewModelTest {
             ticket = TicketInfo(1L, "KINO-20261210-ABCD", "qr-token-123")
         )
 
+        coEvery { authRepository.getToken() } returns "jwt-token-123"
         coEvery { bookingRepository.getSessionSeats(10L) } returns Result.success(sampleSessionSeats)
         coEvery { bookingRepository.createBooking(10L, listOf(101L)) } returns Result.success(pendingBooking)
         coEvery { bookingRepository.confirmBooking(55L) } returns Result.success(confirmedBooking)
 
-        val viewModel = SeatSelectionViewModel(bookingRepository)
+        val viewModel = SeatSelectionViewModel(bookingRepository, authRepository)
         viewModel.loadSeats(10L)
         viewModel.toggleSeat(seatStandardFree)
         viewModel.createBooking()
@@ -86,5 +89,18 @@ class SeatSelectionViewModelTest {
         val finalFlow = viewModel.bookingFlowState.value
         assertTrue(finalFlow is BookingFlowState.ConfirmedTicket)
         assertEquals("KINO-20261210-ABCD", (finalFlow as BookingFlowState.ConfirmedTicket).booking.ticket?.ticketNumber)
+    }
+
+    @Test
+    fun `createBooking when guest sets AuthRequired state`() = runTest {
+        coEvery { authRepository.getToken() } returns null
+        coEvery { bookingRepository.getSessionSeats(10L) } returns Result.success(sampleSessionSeats)
+
+        val viewModel = SeatSelectionViewModel(bookingRepository, authRepository)
+        viewModel.loadSeats(10L)
+        viewModel.toggleSeat(seatStandardFree)
+        viewModel.createBooking()
+
+        assertTrue(viewModel.bookingFlowState.value is BookingFlowState.AuthRequired)
     }
 }

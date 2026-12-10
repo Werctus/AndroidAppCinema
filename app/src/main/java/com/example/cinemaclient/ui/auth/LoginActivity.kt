@@ -220,5 +220,17 @@ fun AuthScreen(viewModel: LoginViewModel) {
                 else "Нет аккаунта? Зарегистрироваться"
             )
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedButton(
+            onClick = {
+                context.startActivity(Intent(context, MainActivity::class.java))
+                (context as? LoginActivity)?.finish()
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Продолжить как гость")
+        }
     }
 }
