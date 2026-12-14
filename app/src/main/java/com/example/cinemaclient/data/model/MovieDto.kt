@@ -9,6 +9,7 @@ data class MovieDto(
     val endDate: String? = null,
     val description: String? = null,
     val posterUrl: String?,
+    val trailerUrl: String? = null,
     val genres: List<String>?
 )
 
