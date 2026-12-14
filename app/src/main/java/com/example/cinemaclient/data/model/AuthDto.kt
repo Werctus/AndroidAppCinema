@@ -13,12 +13,17 @@ data class RegisterRequest(
 )
 
 data class AuthResponse(
-    val token: String, // JWT токен
+    val token: String, // JWT access token
+    val refreshToken: String? = null,
     val userId: Long?,
     val role: String?,
     val email: String? = null,
     val firstName: String? = null,
     val lastName: String? = null
+)
+
+data class RefreshTokenRequest(
+    val refreshToken: String
 )
 
 data class UserResponse(

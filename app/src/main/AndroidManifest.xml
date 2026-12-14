@@ -17,21 +17,21 @@
         android:theme="@style/Theme.CinemaClient"
         android:usesCleartextTraffic="true">
 
-        <!-- Стартовый экран входа -->
+        <!-- Экран входа / регистрации -->
         <activity
             android:name=".ui.auth.LoginActivity"
-            android:exported="true"
-            android:windowSoftInputMode="adjustResize">
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Главный экран (Афиша фильмов — стартовый экран) -->
+        <activity
+            android:name=".ui.main.MainActivity"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <!-- Главный экран (после авторизации) -->
-        <activity
-            android:name=".ui.main.MainActivity"
-            android:exported="false" />
 
         <!-- Детали фильма и расписание сеансов -->
         <activity

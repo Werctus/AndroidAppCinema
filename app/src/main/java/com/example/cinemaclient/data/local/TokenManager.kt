@@ -26,16 +26,20 @@ data class UserProfileLocal(
 
 @Singleton
 class TokenManager @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val cryptoManager: CryptoManager
 ) {
     private val tokenKey = stringPreferencesKey(Constants.KEY_AUTH_TOKEN)
+    private val refreshTokenKey = stringPreferencesKey("refresh_token")
     private val roleKey = stringPreferencesKey(Constants.KEY_USER_ROLE)
     private val userIdKey = longPreferencesKey("user_id")
     private val emailKey = stringPreferencesKey("user_email")
     private val firstNameKey = stringPreferencesKey("user_first_name")
     private val lastNameKey = stringPreferencesKey("user_last_name")
 
-    val authToken: Flow<String?> = context.dataStore.data.map { prefs -> prefs[tokenKey] }
+    val authToken: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[tokenKey]?.let { cryptoManager.decrypt(it) }
+    }
 
     suspend fun saveAuthData(
         token: String,
@@ -43,10 +47,12 @@ class TokenManager @Inject constructor(
         role: String?,
         email: String? = null,
         firstName: String? = null,
-        lastName: String? = null
+        lastName: String? = null,
+        refreshToken: String? = null
     ) {
         context.dataStore.edit { prefs ->
-            prefs[tokenKey] = token
+            prefs[tokenKey] = cryptoManager.encrypt(token)
+            refreshToken?.let { prefs[refreshTokenKey] = cryptoManager.encrypt(it) }
             userId?.let { prefs[userIdKey] = it }
             role?.let { prefs[roleKey] = it }
             email?.let { prefs[emailKey] = it }
@@ -56,7 +62,13 @@ class TokenManager @Inject constructor(
     }
 
     suspend fun getToken(): String? {
-        return context.dataStore.data.first()[tokenKey]
+        val raw = context.dataStore.data.first()[tokenKey] ?: return null
+        return cryptoManager.decrypt(raw)
+    }
+
+    suspend fun getRefreshToken(): String? {
+        val raw = context.dataStore.data.first()[refreshTokenKey] ?: return null
+        return cryptoManager.decrypt(raw)
     }
 
     suspend fun getRole(): String? {

@@ -64,7 +64,10 @@ fun AuthScreen(viewModel: LoginViewModel) {
     LaunchedEffect(loginState) {
         when (loginState) {
             is LoginUiState.Success -> {
-                context.startActivity(Intent(context, MainActivity::class.java))
+                val intent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+                context.startActivity(intent)
                 (context as? LoginActivity)?.finish()
             }
             is LoginUiState.Error -> {
@@ -225,12 +228,11 @@ fun AuthScreen(viewModel: LoginViewModel) {
 
         OutlinedButton(
             onClick = {
-                context.startActivity(Intent(context, MainActivity::class.java))
                 (context as? LoginActivity)?.finish()
             },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Продолжить как гость")
+            Text("Вернуться к афише")
         }
     }
 }

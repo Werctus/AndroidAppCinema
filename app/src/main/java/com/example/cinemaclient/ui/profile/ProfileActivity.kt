@@ -205,6 +205,15 @@ fun ProfileScreen(
                         }
 
                         item {
+                            OutlinedButton(
+                                onClick = { viewModel.logoutOtherDevices() },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Выйти на других устройствах")
+                            }
+                        }
+
+                        item {
                             Text(
                                 text = "История бронирований",
                                 style = MaterialTheme.typography.titleMedium,

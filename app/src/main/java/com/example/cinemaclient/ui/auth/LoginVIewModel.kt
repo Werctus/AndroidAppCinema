@@ -25,19 +25,6 @@ class LoginViewModel @Inject constructor(
     private val _loginState = MutableStateFlow<LoginUiState>(LoginUiState.Idle)
     val loginState: StateFlow<LoginUiState> = _loginState.asStateFlow()
 
-    init {
-        checkExistingSession()
-    }
-
-    private fun checkExistingSession() {
-        viewModelScope.launch {
-            val token = authRepository.getToken()
-            if (!token.isNullOrBlank()) {
-                _loginState.value = LoginUiState.Success(token)
-            }
-        }
-    }
-
     fun login(email: String, password: String) {
         viewModelScope.launch {
             _loginState.value = LoginUiState.Loading

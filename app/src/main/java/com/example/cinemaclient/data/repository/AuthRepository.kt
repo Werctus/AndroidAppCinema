@@ -24,7 +24,8 @@ class AuthRepository @Inject constructor(
                 role = response.role,
                 email = response.email ?: email,
                 firstName = response.firstName,
-                lastName = response.lastName
+                lastName = response.lastName,
+                refreshToken = response.refreshToken
             )
             Result.success(response)
         } catch (e: Exception) {
@@ -51,6 +52,24 @@ class AuthRepository @Inject constructor(
     suspend fun getToken(): String? = tokenManager.getToken()
 
     suspend fun getUserProfile() = tokenManager.getUserProfile()
+
+    suspend fun logoutOtherDevices(): Result<AuthResponse> {
+        return try {
+            val response = api.logoutOtherDevices()
+            tokenManager.saveAuthData(
+                token = response.token,
+                userId = response.userId,
+                role = response.role,
+                email = response.email,
+                firstName = response.firstName,
+                lastName = response.lastName,
+                refreshToken = response.refreshToken
+            )
+            Result.success(response)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
     suspend fun logout() {
         tokenManager.clear()

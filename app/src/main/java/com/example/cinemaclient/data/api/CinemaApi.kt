@@ -11,6 +11,12 @@ interface CinemaApi {
     @POST("api/auth/register")
     suspend fun register(@Body request: RegisterRequest): UserResponse
 
+    @POST("api/auth/refresh")
+    suspend fun refresh(@Body request: RefreshTokenRequest): AuthResponse
+
+    @POST("api/auth/logout-all")
+    suspend fun logoutOtherDevices(): AuthResponse
+
     @GET("api/public/movies")
     suspend fun getMovies(): List<MovieDto>
 

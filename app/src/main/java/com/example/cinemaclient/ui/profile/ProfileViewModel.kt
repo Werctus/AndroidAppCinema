@@ -88,6 +88,20 @@ class ProfileViewModel @Inject constructor(
         _uiState.value = current.copy(actionMessage = null)
     }
 
+    fun logoutOtherDevices() {
+        viewModelScope.launch {
+            authRepository.logoutOtherDevices()
+                .onSuccess {
+                    val current = _uiState.value as? ProfileUiState.Success ?: return@onSuccess
+                    _uiState.value = current.copy(actionMessage = "Сессии на других устройствах завершены")
+                }
+                .onFailure { e ->
+                    val current = _uiState.value as? ProfileUiState.Success ?: return@onFailure
+                    _uiState.value = current.copy(actionMessage = e.message ?: "Не удалось завершить другие сессии")
+                }
+        }
+    }
+
     fun logout(onLoggedOut: () -> Unit) {
         viewModelScope.launch {
             authRepository.logout()
