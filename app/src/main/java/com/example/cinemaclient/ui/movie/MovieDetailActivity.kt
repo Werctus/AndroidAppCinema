@@ -1,8 +1,12 @@
 package com.example.cinemaclient.ui.movie
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,15 +25,21 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.cinemaclient.data.model.MovieDto
 import com.example.cinemaclient.data.model.SessionDto
@@ -83,8 +93,18 @@ fun MovieDetailScreen(
     onSessionClick: (SessionDto) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    var showTrailerPlayer by remember { mutableStateOf(false) }
 
-    val titleText = (uiState as? MovieDetailUiState.Success)?.movie?.title ?: "О фильме"
+    val successState = uiState as? MovieDetailUiState.Success
+    LaunchedEffect(successState?.ratingMessage) {
+        successState?.ratingMessage?.let { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            viewModel.clearRatingMessage()
+        }
+    }
+
+    val titleText = successState?.movie?.title ?: "О фильме"
 
     Scaffold(
         topBar = {
@@ -134,18 +154,19 @@ fun MovieDetailScreen(
                             MovieHeaderSection(movie = state.movie)
                         }
 
+                        item {
+                            MovieRatingSection(
+                                averageRating = state.movie.averageRating,
+                                ratingCount = state.movie.ratingCount ?: 0L,
+                                userScore = state.userScore,
+                                onRate = { score -> viewModel.rateMovie(score) }
+                            )
+                        }
+
                         if (!state.movie.trailerUrl.isNullOrBlank()) {
                             item {
-                                val context = LocalContext.current
                                 OutlinedButton(
-                                    onClick = {
-                                        try {
-                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(state.movie.trailerUrl))
-                                            context.startActivity(intent)
-                                        } catch (e: Exception) {
-                                            Toast.makeText(context, "Не удалось открыть трейлер", Toast.LENGTH_SHORT).show()
-                                        }
-                                    },
+                                    onClick = { showTrailerPlayer = true },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(
@@ -256,6 +277,169 @@ fun MovieDetailScreen(
             }
         }
     }
+
+    if (showTrailerPlayer && successState?.movie?.trailerUrl != null) {
+        TrailerPlayerDialog(
+            title = successState.movie.title,
+            trailerUrl = successState.movie.trailerUrl,
+            onDismiss = { showTrailerPlayer = false }
+        )
+    }
+}
+
+@Composable
+private fun MovieRatingSection(
+    averageRating: Double?,
+    ratingCount: Long,
+    userScore: Int?,
+    onRate: (Int) -> Unit
+) {
+    val activeStars = userScore ?: averageRating?.let { kotlin.math.round(it).toInt() } ?: 0
+
+    Column {
+        Text(
+            text = "Оценка фильма",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            for (star in 1..5) {
+                Icon(
+                    imageVector = if (star <= activeStars) Icons.Default.Star else Icons.Default.StarBorder,
+                    contentDescription = "Оценка $star",
+                    tint = if (star <= activeStars) Color(0xFFFFB300) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clickable { onRate(star) }
+                        .padding(end = 2.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            if (ratingCount == 0L || averageRating == null) {
+                Text(
+                    text = "Будьте первым, кто поставит оценку",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Text(
+                    text = String.format(java.util.Locale.US, "%.1f (%d)", averageRating, ratingCount),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun TrailerPlayerDialog(
+    title: String,
+    trailerUrl: String,
+    onDismiss: () -> Unit
+) {
+    val embedHtml = remember(trailerUrl) { buildTrailerHtml(trailerUrl) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = Color.Black
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = title,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onDismiss) {
+                        Text("Закрыть", color = Color.White)
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                ) {
+                    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+                    AndroidView(
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.mediaPlaybackRequiresUserGesture = false
+                                webChromeClient = WebChromeClient()
+                                webViewClient = WebViewClient()
+                                loadDataWithBaseURL("https://www.youtube.com", embedHtml, "text/html", "UTF-8", null)
+                                webViewRef = this
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    DisposableEffect(Unit) {
+                        onDispose {
+                            webViewRef?.destroy()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun buildTrailerHtml(url: String): String {
+    val ytId = extractYouTubeId(url)
+    return if (ytId != null) {
+        """
+        <html><body style="margin:0;padding:0;background:#000;">
+        <iframe width="100%" height="100%" src="https://www.youtube.com/embed/$ytId?autoplay=1&playsinline=1"
+        frameborder="0" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>
+        </body></html>
+        """.trimIndent()
+    } else if (url.endsWith(".mp4", true) || url.endsWith(".webm", true)) {
+        """
+        <html><body style="margin:0;padding:0;background:#000;display:flex;align-items:center;justify-content:center;height:100vh;">
+        <video width="100%" height="100%" controls autoplay playsinline src="$url"></video>
+        </body></html>
+        """.trimIndent()
+    } else {
+        """
+        <html><body style="margin:0;padding:0;background:#000;">
+        <iframe width="100%" height="100%" src="$url" frameborder="0" allowfullscreen></iframe>
+        </body></html>
+        """.trimIndent()
+    }
+}
+
+private fun extractYouTubeId(url: String): String? {
+    return try {
+        val uri = Uri.parse(url)
+        when {
+            uri.host?.contains("youtu.be") == true -> uri.lastPathSegment
+            uri.path?.contains("/shorts/") == true -> uri.lastPathSegment
+            uri.path?.contains("/embed/") == true -> uri.lastPathSegment
+            else -> uri.getQueryParameter("v")
+        }
+    } catch (e: Exception) {
+        null
+    }
 }
 
 @Composable
@@ -285,6 +469,41 @@ private fun MovieHeaderSection(movie: MovieDto) {
                     modifier = Modifier.size(48.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            val hasRating = movie.averageRating != null && movie.averageRating > 0
+            Surface(
+                color = if (hasRating) Color(0xFF2E7D32) else Color.Black.copy(alpha = 0.72f),
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+            ) {
+                Text(
+                    text = if (hasRating) String.format(java.util.Locale.US, "%.1f", movie.averageRating) else "★ —",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+
+            if (!movie.ageRating.isNullOrBlank()) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.72f),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = movie.ageRating,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
 
@@ -382,8 +601,13 @@ private fun SessionItemCard(session: SessionDto, onClick: () -> Unit) {
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(2.dp))
+                val placeLabel = if (!session.cinemaName.isNullOrBlank()) {
+                    "${session.cinemaName} • ${session.hallName}"
+                } else {
+                    session.hallName
+                }
                 Text(
-                    text = "${formatSessionDate(session.startTime)} • ${session.hallName}",
+                    text = "${formatSessionDate(session.startTime)} • $placeLabel",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -417,7 +641,6 @@ private fun SessionItemCard(session: SessionDto, onClick: () -> Unit) {
 }
 
 private fun formatSessionTime(isoDateTime: String): String {
-    // Формат с сервера: "2026-11-28T19:00:00"
     return if (isoDateTime.length >= 16 && isoDateTime.contains('T')) {
         isoDateTime.substring(11, 16)
     } else {

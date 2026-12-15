@@ -48,5 +48,10 @@
             android:name=".ui.profile.ProfileActivity"
             android:exported="false" />
 
+        <!-- Карта кинотеатров -->
+        <activity
+            android:name=".ui.map.CinemasMapActivity"
+            android:exported="false" />
+
     </application>
 </manifest>

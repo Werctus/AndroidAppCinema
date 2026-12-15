@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.cinemaclient.data.model.MovieDto
 import com.example.cinemaclient.data.model.SessionDto
+import com.example.cinemaclient.data.repository.AuthRepository
 import com.example.cinemaclient.data.repository.MovieRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,14 +29,17 @@ sealed interface MovieDetailUiState {
         val filteredSessions: List<SessionDto>,
         val selectedDate: String? = null,
         val selectedFormat: String? = null,
-        val isSessionsLoading: Boolean = false
+        val isSessionsLoading: Boolean = false,
+        val userScore: Int? = null,
+        val ratingMessage: String? = null
     ) : MovieDetailUiState
     data class Error(val message: String) : MovieDetailUiState
 }
 
 @HiltViewModel
 class MovieDetailViewModel @Inject constructor(
-    private val movieRepository: MovieRepository
+    private val movieRepository: MovieRepository,
+    private val authRepository: AuthRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<MovieDetailUiState>(MovieDetailUiState.Loading)
@@ -55,10 +59,19 @@ class MovieDetailViewModel @Inject constructor(
 
             movieResult.onSuccess { movie ->
                 val sessions = sessionsResult.getOrDefault(emptyList())
+                val token = authRepository.getToken()
+                val myRating = if (!token.isNullOrBlank()) {
+                    movieRepository.getMyMovieRating(movieId).getOrNull()
+                } else null
+
                 _uiState.value = MovieDetailUiState.Success(
-                    movie = movie,
+                    movie = movie.copy(
+                        averageRating = myRating?.averageRating ?: movie.averageRating,
+                        ratingCount = myRating?.ratingCount ?: movie.ratingCount
+                    ),
                     allSessions = sessions,
-                    filteredSessions = sessions
+                    filteredSessions = sessions,
+                    userScore = myRating?.userScore
                 )
             }.onFailure { e ->
                 _uiState.value = MovieDetailUiState.Error(
@@ -93,6 +106,39 @@ class MovieDetailViewModel @Inject constructor(
         val current = _uiState.value as? MovieDetailUiState.Success ?: return
         val newFormat = if (current.selectedFormat == format) null else format
         _uiState.value = applyFormatFilter(current.copy(selectedFormat = newFormat))
+    }
+
+    fun rateMovie(score: Int) {
+        val current = _uiState.value as? MovieDetailUiState.Success ?: return
+        viewModelScope.launch {
+            val token = authRepository.getToken()
+            if (token.isNullOrBlank()) {
+                _uiState.value = current.copy(ratingMessage = "Войдите в аккаунт, чтобы поставить оценку")
+                return@launch
+            }
+
+            movieRepository.rateMovie(currentMovieId, score)
+                .onSuccess { resp ->
+                    val latest = _uiState.value as? MovieDetailUiState.Success ?: return@onSuccess
+                    _uiState.value = latest.copy(
+                        movie = latest.movie.copy(
+                            averageRating = resp.averageRating,
+                            ratingCount = resp.ratingCount
+                        ),
+                        userScore = resp.userScore,
+                        ratingMessage = "Ваша оценка ($score/5) сохранена"
+                    )
+                }
+                .onFailure { e ->
+                    val latest = _uiState.value as? MovieDetailUiState.Success ?: return@onFailure
+                    _uiState.value = latest.copy(ratingMessage = e.message ?: "Ошибка сохранения оценки")
+                }
+        }
+    }
+
+    fun clearRatingMessage() {
+        val current = _uiState.value as? MovieDetailUiState.Success ?: return
+        _uiState.value = current.copy(ratingMessage = null)
     }
 
     private fun applyFormatFilter(state: MovieDetailUiState.Success): MovieDetailUiState.Success {

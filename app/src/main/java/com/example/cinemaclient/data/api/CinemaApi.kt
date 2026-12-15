@@ -29,6 +29,18 @@ interface CinemaApi {
     @GET("api/public/movies/{id}")
     suspend fun getMovieById(@Path("id") movieId: Long): MovieDto
 
+    @POST("api/movies/{id}/rating")
+    suspend fun rateMovie(
+        @Path("id") movieId: Long,
+        @Body request: RatingRequest
+    ): RatingResponse
+
+    @GET("api/movies/{id}/rating/my")
+    suspend fun getMyMovieRating(@Path("id") movieId: Long): RatingResponse
+
+    @GET("api/public/cinemas")
+    suspend fun getCinemas(): List<CinemaDto>
+
     @GET("api/public/movies/{id}/sessions")
     suspend fun getSessions(
         @Path("id") movieId: Long,

@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.cinemaclient.data.model.MovieDto
 import com.example.cinemaclient.ui.auth.LoginActivity
+import com.example.cinemaclient.ui.map.CinemasMapActivity
 import com.example.cinemaclient.ui.movie.MovieDetailActivity
 import com.example.cinemaclient.ui.profile.ProfileActivity
 import com.example.cinemaclient.ui.theme.CinemaClientTheme
@@ -65,6 +67,9 @@ class MainActivity : ComponentActivity() {
                     onProfileClick = {
                         startActivity(Intent(this, ProfileActivity::class.java))
                     },
+                    onMapClick = {
+                        startActivity(Intent(this, CinemasMapActivity::class.java))
+                    },
                     onLoginClick = {
                         startActivity(Intent(this, LoginActivity::class.java))
                     },
@@ -84,6 +89,7 @@ fun MoviesCatalogScreen(
     viewModel: MoviesViewModel,
     onMovieClick: (MovieDto) -> Unit,
     onProfileClick: () -> Unit,
+    onMapClick: () -> Unit,
     onLoginClick: () -> Unit,
     onLoggedOut: () -> Unit
 ) {
@@ -95,6 +101,9 @@ fun MoviesCatalogScreen(
             TopAppBar(
                 title = { Text("Афиша кинотеатра", fontWeight = FontWeight.Bold) },
                 actions = {
+                    IconButton(onClick = onMapClick) {
+                        Icon(Icons.Default.Map, contentDescription = "Кинотеатры на карте")
+                    }
                     IconButton(onClick = { viewModel.loadCatalog() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Обновить")
                     }
@@ -244,6 +253,23 @@ fun MovieGridCard(movie: MovieDto, onClick: () -> Unit) {
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(48.dp)
+                )
+            }
+
+            val hasRating = movie.averageRating != null && movie.averageRating > 0
+            Surface(
+                color = if (hasRating) Color(0xFF2E7D32) else Color.Black.copy(alpha = 0.72f),
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+            ) {
+                Text(
+                    text = if (hasRating) String.format(java.util.Locale.US, "%.1f", movie.averageRating) else "★ —",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
 

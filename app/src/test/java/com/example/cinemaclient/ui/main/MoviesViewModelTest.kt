@@ -25,8 +25,8 @@ class MoviesViewModelTest {
     private val authRepository: AuthRepository = mockk(relaxed = true)
 
     private val sampleMovies = listOf(
-        MovieDto(1L, "Интерстеллар", 169, "12+", "2026-11-01", "2026-12-31", "Фантастика", null, listOf("Фантастика", "Драма")),
-        MovieDto(2L, "Джокер", 122, "18+", "2026-11-05", "2026-12-20", "Триллер", null, listOf("Драма", "Триллер"))
+        MovieDto(1L, "Интерстеллар", 169, "12+", "2026-11-01", "2026-12-31", "Фантастика", null, genres = listOf("Фантастика", "Драма")),
+        MovieDto(2L, "Джокер", 122, "18+", "2026-11-05", "2026-12-20", "Триллер", null, genres = listOf("Драма", "Триллер"))
     )
     private val sampleGenres = listOf(
         GenreDto(1L, "Фантастика"),

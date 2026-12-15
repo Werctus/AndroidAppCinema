@@ -1,8 +1,11 @@
 package com.example.cinemaclient.data.repository
 
 import com.example.cinemaclient.data.api.CinemaApi
+import com.example.cinemaclient.data.model.CinemaDto
 import com.example.cinemaclient.data.model.GenreDto
 import com.example.cinemaclient.data.model.MovieDto
+import com.example.cinemaclient.data.model.RatingRequest
+import com.example.cinemaclient.data.model.RatingResponse
 import com.example.cinemaclient.data.model.SessionDto
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -46,6 +49,30 @@ class MovieRepository @Inject constructor(
     suspend fun getGenres(): Result<List<GenreDto>> {
         return try {
             Result.success(api.getGenres())
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun rateMovie(movieId: Long, score: Int): Result<RatingResponse> {
+        return try {
+            Result.success(api.rateMovie(movieId, RatingRequest(score)))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getMyMovieRating(movieId: Long): Result<RatingResponse> {
+        return try {
+            Result.success(api.getMyMovieRating(movieId))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getCinemas(): Result<List<CinemaDto>> {
+        return try {
+            Result.success(api.getCinemas())
         } catch (e: Exception) {
             Result.failure(e)
         }

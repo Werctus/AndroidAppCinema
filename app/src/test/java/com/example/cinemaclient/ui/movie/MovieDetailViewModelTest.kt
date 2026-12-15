@@ -3,6 +3,7 @@ package com.example.cinemaclient.ui.movie
 import com.example.cinemaclient.MainDispatcherRule
 import com.example.cinemaclient.data.model.MovieDto
 import com.example.cinemaclient.data.model.SessionDto
+import com.example.cinemaclient.data.repository.AuthRepository
 import com.example.cinemaclient.data.repository.MovieRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -21,13 +22,14 @@ class MovieDetailViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val movieRepository: MovieRepository = mockk()
+    private val authRepository: AuthRepository = mockk(relaxed = true)
 
     private val sampleMovie = MovieDto(
-        1L, "Интерстеллар", 169, "12+", "2026-11-01", "2026-12-31", "Космос", null, listOf("Фантастика")
+        1L, "Интерстеллар", 169, "12+", "2026-11-01", "2026-12-31", "Космос", null, genres = listOf("Фантастика")
     )
     private val sampleSessions = listOf(
-        SessionDto(10L, "Интерстеллар", "Зал 1", "2026-12-10T14:00:00", 350.0, "2D", 169),
-        SessionDto(11L, "Интерстеллар", "Зал IMAX", "2026-12-10T19:00:00", 600.0, "IMAX", 169)
+        SessionDto(10L, "Интерстеллар", "Зал 1", startTime = "2026-12-10T14:00:00", price = 350.0, format = "2D", duration = 169),
+        SessionDto(11L, "Интерстеллар", "Зал IMAX", startTime = "2026-12-10T19:00:00", price = 600.0, format = "IMAX", duration = 169)
     )
 
     @Test
@@ -35,7 +37,7 @@ class MovieDetailViewModelTest {
         coEvery { movieRepository.getMovieById(1L) } returns Result.success(sampleMovie)
         coEvery { movieRepository.getMovieSessions(1L, null) } returns Result.success(sampleSessions)
 
-        val viewModel = MovieDetailViewModel(movieRepository)
+        val viewModel = MovieDetailViewModel(movieRepository, authRepository)
         viewModel.loadMovieDetails(1L)
 
         val state = viewModel.uiState.value
@@ -50,7 +52,7 @@ class MovieDetailViewModelTest {
         coEvery { movieRepository.getMovieById(1L) } returns Result.success(sampleMovie)
         coEvery { movieRepository.getMovieSessions(1L, null) } returns Result.success(sampleSessions)
 
-        val viewModel = MovieDetailViewModel(movieRepository)
+        val viewModel = MovieDetailViewModel(movieRepository, authRepository)
         viewModel.loadMovieDetails(1L)
         viewModel.onFormatSelected("IMAX")
 
@@ -65,7 +67,7 @@ class MovieDetailViewModelTest {
         coEvery { movieRepository.getMovieSessions(1L, null) } returns Result.success(sampleSessions)
         coEvery { movieRepository.getMovieSessions(1L, "2026-12-10") } returns Result.success(listOf(sampleSessions[0]))
 
-        val viewModel = MovieDetailViewModel(movieRepository)
+        val viewModel = MovieDetailViewModel(movieRepository, authRepository)
         viewModel.loadMovieDetails(1L)
         viewModel.onDateSelected("2026-12-10")
 
