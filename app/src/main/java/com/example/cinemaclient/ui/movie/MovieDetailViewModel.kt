@@ -2,10 +2,12 @@ package com.example.cinemaclient.ui.movie
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.cinemaclient.data.model.CinemaDto
 import com.example.cinemaclient.data.model.MovieDto
 import com.example.cinemaclient.data.model.SessionDto
 import com.example.cinemaclient.data.repository.AuthRepository
 import com.example.cinemaclient.data.repository.MovieRepository
+import com.example.cinemaclient.util.toUserFriendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,8 +19,10 @@ import java.util.Locale
 import javax.inject.Inject
 
 data class DateOption(
-    val apiDate: String?, // null = Все дни, иначе yyyy-MM-dd
-    val label: String
+    val apiDate: String, // yyyy-MM-dd
+    val monthName: String,
+    val dayOfWeek: String,
+    val dayOfMonth: String
 )
 
 sealed interface MovieDetailUiState {
@@ -27,6 +31,7 @@ sealed interface MovieDetailUiState {
         val movie: MovieDto,
         val allSessions: List<SessionDto>,
         val filteredSessions: List<SessionDto>,
+        val cinemas: List<CinemaDto> = emptyList(),
         val selectedDate: String? = null,
         val selectedFormat: String? = null,
         val isSessionsLoading: Boolean = false,
@@ -56,9 +61,11 @@ class MovieDetailViewModel @Inject constructor(
 
             val movieResult = movieRepository.getMovieById(movieId)
             val sessionsResult = movieRepository.getMovieSessions(movieId, date = null)
+            val cinemasResult = movieRepository.getCinemas()
 
             movieResult.onSuccess { movie ->
                 val sessions = sessionsResult.getOrDefault(emptyList())
+                val cinemas = cinemasResult.getOrDefault(emptyList())
                 val token = authRepository.getToken()
                 val myRating = if (!token.isNullOrBlank()) {
                     movieRepository.getMyMovieRating(movieId).getOrNull()
@@ -71,11 +78,12 @@ class MovieDetailViewModel @Inject constructor(
                     ),
                     allSessions = sessions,
                     filteredSessions = sessions,
+                    cinemas = cinemas,
                     userScore = myRating?.userScore
                 )
             }.onFailure { e ->
                 _uiState.value = MovieDetailUiState.Error(
-                    e.message ?: "Не удалось загрузить информацию о фильме"
+                    e.toUserFriendlyMessage("Не удалось загрузить информацию о фильме")
                 )
             }
         }
@@ -83,21 +91,24 @@ class MovieDetailViewModel @Inject constructor(
 
     fun onDateSelected(apiDate: String?) {
         val current = _uiState.value as? MovieDetailUiState.Success ?: return
-        if (current.selectedDate == apiDate) return
+        val targetDate = if (current.selectedDate == apiDate && apiDate != null) null else apiDate
+        if (current.selectedDate == targetDate) return
 
         viewModelScope.launch {
-            _uiState.value = current.copy(selectedDate = apiDate, isSessionsLoading = true)
-            movieRepository.getMovieSessions(currentMovieId, date = apiDate)
+            _uiState.value = current.copy(selectedDate = targetDate, isSessionsLoading = true)
+            movieRepository.getMovieSessions(currentMovieId, date = targetDate)
                 .onSuccess { sessions ->
-                    val updated = current.copy(
+                    val latest = _uiState.value as? MovieDetailUiState.Success ?: current
+                    val updated = latest.copy(
                         allSessions = sessions,
-                        selectedDate = apiDate,
+                        selectedDate = targetDate,
                         isSessionsLoading = false
                     )
                     _uiState.value = applyFormatFilter(updated)
                 }
                 .onFailure {
-                    _uiState.value = current.copy(selectedDate = apiDate, isSessionsLoading = false)
+                    val latest = _uiState.value as? MovieDetailUiState.Success ?: current
+                    _uiState.value = latest.copy(selectedDate = targetDate, isSessionsLoading = false)
                 }
         }
     }
@@ -131,7 +142,7 @@ class MovieDetailViewModel @Inject constructor(
                 }
                 .onFailure { e ->
                     val latest = _uiState.value as? MovieDetailUiState.Success ?: return@onFailure
-                    _uiState.value = latest.copy(ratingMessage = e.message ?: "Ошибка сохранения оценки")
+                    _uiState.value = latest.copy(ratingMessage = e.toUserFriendlyMessage("Ошибка сохранения оценки"))
                 }
         }
     }
@@ -151,19 +162,30 @@ class MovieDetailViewModel @Inject constructor(
     }
 
     private fun buildDateOptions(): List<DateOption> {
-        val list = mutableListOf(DateOption(null, "Все дни"))
+        val list = mutableListOf<DateOption>()
+        val ruLocale = Locale("ru")
         val apiFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val displayFormat = SimpleDateFormat("dd.MM (E)", Locale("ru"))
+        val monthFormat = SimpleDateFormat("LLLL", ruLocale)
+        val dowFormat = SimpleDateFormat("EE", ruLocale)
+        val dayFormat = SimpleDateFormat("d", ruLocale)
         val calendar = Calendar.getInstance()
 
-        for (i in 0 until 7) {
+        for (i in 0 until 10) {
             val apiDate = apiFormat.format(calendar.time)
-            val label = when (i) {
-                0 -> "Сегодня"
-                1 -> "Завтра"
-                else -> displayFormat.format(calendar.time)
+            val rawMonth = monthFormat.format(calendar.time)
+            val monthName = rawMonth.replaceFirstChar {
+                if (it.isLowerCase()) it.titlecase(ruLocale) else it.toString()
             }
-            list.add(DateOption(apiDate, label))
+            val dayOfWeek = dowFormat.format(calendar.time).lowercase(ruLocale).take(2)
+            val dayOfMonth = dayFormat.format(calendar.time)
+            list.add(
+                DateOption(
+                    apiDate = apiDate,
+                    monthName = monthName,
+                    dayOfWeek = dayOfWeek,
+                    dayOfMonth = dayOfMonth
+                )
+            )
             calendar.add(Calendar.DAY_OF_YEAR, 1)
         }
         return list

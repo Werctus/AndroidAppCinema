@@ -3,6 +3,7 @@ package com.example.cinemaclient.ui.auth
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.cinemaclient.data.repository.AuthRepository
+import com.example.cinemaclient.util.toUserFriendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,8 +35,9 @@ class LoginViewModel @Inject constructor(
                     _loginState.value = LoginUiState.Success(response.token)
                 }
                 .onFailure { exception ->
-                    val errorMsg = exception.message ?: "Неверный email или пароль"
-                    _loginState.value = LoginUiState.Error(errorMsg)
+                    _loginState.value = LoginUiState.Error(
+                        exception.toUserFriendlyMessage("Неверный email или пароль")
+                    )
                 }
         }
     }
@@ -53,8 +55,9 @@ class LoginViewModel @Inject constructor(
                 // После успешной регистрации сразу выполняем вход
                 login(email, password)
             }.onFailure { exception ->
-                val errorMsg = exception.message ?: "Ошибка при регистрации"
-                _loginState.value = LoginUiState.Error(errorMsg)
+                _loginState.value = LoginUiState.Error(
+                    exception.toUserFriendlyMessage("Ошибка при регистрации")
+                )
             }
         }
     }

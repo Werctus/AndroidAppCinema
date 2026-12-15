@@ -7,6 +7,7 @@ import com.example.cinemaclient.data.model.SeatDto
 import com.example.cinemaclient.data.model.SessionSeatsResponse
 import com.example.cinemaclient.data.repository.AuthRepository
 import com.example.cinemaclient.data.repository.BookingRepository
+import com.example.cinemaclient.util.toUserFriendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,7 +63,7 @@ class SeatSelectionViewModel @Inject constructor(
                 }
                 .onFailure { e ->
                     _uiState.value = SeatSelectionUiState.Error(
-                        e.message ?: "Не удалось загрузить схему зала"
+                        e.toUserFriendlyMessage("Не удалось загрузить схему зала")
                     )
                 }
         }
@@ -102,7 +103,7 @@ class SeatSelectionViewModel @Inject constructor(
                 .onFailure { e ->
                     _uiState.value = current.copy(isSubmitting = false)
                     _bookingFlowState.value = BookingFlowState.Error(
-                        e.message ?: "Ошибка при создании брони"
+                        e.toUserFriendlyMessage("Ошибка при создании брони")
                     )
                 }
         }
@@ -116,7 +117,7 @@ class SeatSelectionViewModel @Inject constructor(
                 }
                 .onFailure { e ->
                     _bookingFlowState.value = BookingFlowState.Error(
-                        e.message ?: "Ошибка подтверждения оплаты"
+                        e.toUserFriendlyMessage("Ошибка подтверждения оплаты")
                     )
                 }
         }

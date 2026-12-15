@@ -6,6 +6,7 @@ import com.example.cinemaclient.data.local.UserProfileLocal
 import com.example.cinemaclient.data.model.BookingResponse
 import com.example.cinemaclient.data.repository.AuthRepository
 import com.example.cinemaclient.data.repository.BookingRepository
+import com.example.cinemaclient.util.toUserFriendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,7 +52,7 @@ class ProfileViewModel @Inject constructor(
                 }
                 .onFailure { e ->
                     _uiState.value = ProfileUiState.Error(
-                        e.message ?: "Не удалось загрузить историю бронирований"
+                        e.toUserFriendlyMessage("Не удалось загрузить историю бронирований")
                     )
                 }
         }
@@ -65,7 +66,7 @@ class ProfileViewModel @Inject constructor(
                 }
                 .onFailure { e ->
                     val current = _uiState.value as? ProfileUiState.Success ?: return@onFailure
-                    _uiState.value = current.copy(actionMessage = e.message ?: "Ошибка оплаты")
+                    _uiState.value = current.copy(actionMessage = e.toUserFriendlyMessage("Ошибка оплаты"))
                 }
         }
     }
@@ -78,7 +79,7 @@ class ProfileViewModel @Inject constructor(
                 }
                 .onFailure { e ->
                     val current = _uiState.value as? ProfileUiState.Success ?: return@onFailure
-                    _uiState.value = current.copy(actionMessage = e.message ?: "Ошибка отмены")
+                    _uiState.value = current.copy(actionMessage = e.toUserFriendlyMessage("Ошибка отмены"))
                 }
         }
     }
@@ -97,7 +98,7 @@ class ProfileViewModel @Inject constructor(
                 }
                 .onFailure { e ->
                     val current = _uiState.value as? ProfileUiState.Success ?: return@onFailure
-                    _uiState.value = current.copy(actionMessage = e.message ?: "Не удалось завершить другие сессии")
+                    _uiState.value = current.copy(actionMessage = e.toUserFriendlyMessage("Не удалось завершить другие сессии"))
                 }
         }
     }

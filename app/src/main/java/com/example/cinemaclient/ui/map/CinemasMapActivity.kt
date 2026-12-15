@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
@@ -35,16 +37,26 @@ import dagger.hilt.android.AndroidEntryPoint
 @AndroidEntryPoint
 class CinemasMapActivity : ComponentActivity() {
 
+    companion object {
+        const val EXTRA_CINEMA_ID = "extra_cinema_id"
+        const val EXTRA_CINEMA_NAME = "extra_cinema_name"
+    }
+
     private val viewModel: CinemasMapViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        val initialCinemaId = intent.getLongExtra(EXTRA_CINEMA_ID, -1L).takeIf { it != -1L }
+        val initialCinemaName = intent.getStringExtra(EXTRA_CINEMA_NAME)
+
         setContent {
             CinemaClientTheme {
                 CinemasMapScreen(
                     viewModel = viewModel,
+                    initialCinemaId = initialCinemaId,
+                    initialCinemaName = initialCinemaName,
                     onBackClick = { finish() }
                 )
             }
@@ -56,11 +68,22 @@ class CinemasMapActivity : ComponentActivity() {
 @Composable
 fun CinemasMapScreen(
     viewModel: CinemasMapViewModel,
+    initialCinemaId: Long? = null,
+    initialCinemaName: String? = null,
     onBackClick: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     var focusedCinema by remember { mutableStateOf<CinemaDto?>(null) }
+
+    val successState = uiState as? CinemasMapUiState.Success
+    LaunchedEffect(successState?.cinemas, initialCinemaId, initialCinemaName) {
+        val cinemas = successState?.cinemas ?: return@LaunchedEffect
+        if (focusedCinema == null && (initialCinemaId != null || !initialCinemaName.isNullOrBlank())) {
+            focusedCinema = cinemas.firstOrNull { it.id == initialCinemaId }
+                ?: cinemas.firstOrNull { it.name.equals(initialCinemaName, ignoreCase = true) }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -191,64 +214,45 @@ private fun CinemasLeafletMap(
     focusedCinema: CinemaDto?,
     modifier: Modifier = Modifier
 ) {
-    val cinemasJson = remember(cinemas) { Gson().toJson(cinemas) }
-    val html = remember(cinemasJson) {
-        """
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-          <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-          <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-          <style>html, body, #map { height: 100%; margin: 0; padding: 0; }</style>
-        </head>
-        <body>
-          <div id="map"></div>
-          <script>
-            const cinemas = $cinemasJson;
-            const first = cinemas[0] || { latitude: 55.751244, longitude: 37.618423 };
-            const map = L.map('map').setView([first.latitude, first.longitude], 13);
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-              attribution: '&copy; OpenStreetMap'
-            }).addTo(map);
-            const markers = [];
-            cinemas.forEach(c => {
-              const m = L.marker([c.latitude, c.longitude]).addTo(map)
-                .bindPopup('<b>' + c.name + '</b><br/>' + c.address);
-              markers.push(m);
-            });
-            if (markers.length > 1) {
-              const group = new L.featureGroup(markers);
-              map.fitBounds(group.getBounds().pad(0.2));
-            }
-            window.focusCinema = function(lat, lon) {
-              map.setView([lat, lon], 16);
-            };
-          </script>
-        </body>
-        </html>
-        """.trimIndent()
-    }
+    val target = focusedCinema ?: cinemas.firstOrNull()
+    val centerLat = target?.latitude ?: 55.751244
+    val centerLon = target?.longitude ?: 37.618423
+    val zoom = if (focusedCinema != null) 16 else 13
+    val pointsParam = cinemas.joinToString("~") { "${it.longitude},${it.latitude},pm2rdm" }
+    val widgetUrl = "https://yandex.ru/map-widget/v1/?ll=$centerLon%2C$centerLat&z=$zoom&pt=${Uri.encode(pointsParam)}"
 
+    var isLoading by remember { mutableStateOf(true) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
-    LaunchedEffect(focusedCinema) {
-        focusedCinema?.let { c ->
-            webViewRef?.evaluateJavascript("window.focusCinema(${c.latitude}, ${c.longitude});", null)
-        }
+    LaunchedEffect(widgetUrl) {
+        isLoading = true
+        webViewRef?.loadUrl(widgetUrl)
     }
 
-    AndroidView(
-        factory = { ctx ->
-            WebView(ctx).apply {
-                settings.javaScriptEnabled = true
-                webViewClient = WebViewClient()
-                loadDataWithBaseURL("https://unpkg.com", html, "text/html", "UTF-8", null)
-                webViewRef = this
-            }
-        },
-        modifier = modifier
-    )
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        AndroidView(
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.loadsImagesAutomatically = true
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                    webChromeClient = WebChromeClient()
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            isLoading = false
+                        }
+                    }
+                    loadUrl(widgetUrl)
+                    webViewRef = this
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+        if (isLoading) {
+            CircularProgressIndicator()
+        }
+    }
 }
 
 private fun openInYandexMaps(context: android.content.Context, lat: Double, lon: Double) {

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.cinemaclient.data.model.CinemaDto
 import com.example.cinemaclient.data.repository.MovieRepository
+import com.example.cinemaclient.util.toUserFriendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,7 +35,7 @@ class CinemasMapViewModel @Inject constructor(
             _uiState.value = CinemasMapUiState.Loading
             movieRepository.getCinemas()
                 .onSuccess { _uiState.value = CinemasMapUiState.Success(it) }
-                .onFailure { _uiState.value = CinemasMapUiState.Error(it.message ?: "Ошибка загрузки кинотеатров") }
+                .onFailure { _uiState.value = CinemasMapUiState.Error(it.toUserFriendlyMessage("Ошибка загрузки кинотеатров")) }
         }
     }
 }

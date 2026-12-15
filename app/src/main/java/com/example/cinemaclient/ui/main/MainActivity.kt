@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.cinemaclient.data.model.MovieDto
 import com.example.cinemaclient.ui.auth.LoginActivity
 import com.example.cinemaclient.ui.map.CinemasMapActivity
@@ -242,7 +243,11 @@ fun MovieGridCard(movie: MovieDto, onClick: () -> Unit) {
         ) {
             if (!movie.posterUrl.isNullOrBlank()) {
                 AsyncImage(
-                    model = movie.posterUrl,
+                    model = ImageRequest.Builder(LocalContext.current)
+                        .data(movie.posterUrl)
+                        .size(600, 900)
+                        .crossfade(true)
+                        .build(),
                     contentDescription = movie.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

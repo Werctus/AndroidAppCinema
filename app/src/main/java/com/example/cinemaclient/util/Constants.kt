@@ -1,9 +1,9 @@
 package com.example.cinemaclient.util
 
 object Constants {
-    // Для эмулятора Android используйте 10.0.2.2 вместо localhost
-    // Для реального устройства укажите IP вашего ПК в локальной сети
-    const val BASE_URL = "http://10.0.2.2:8080/"
+    // Для эмулятора Android используйте "http://10.0.2.2:8080/"
+    // Для реального устройства в общей Wi-Fi сети — локальный IP ПК
+    const val BASE_URL = "http://10.161.49.155:8080/"
 
     const val PREFS_NAME = "cinema_prefs"
     const val KEY_AUTH_TOKEN = "auth_token"

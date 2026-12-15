@@ -6,6 +6,7 @@ import com.example.cinemaclient.data.model.GenreDto
 import com.example.cinemaclient.data.model.MovieDto
 import com.example.cinemaclient.data.repository.AuthRepository
 import com.example.cinemaclient.data.repository.MovieRepository
+import com.example.cinemaclient.util.toUserFriendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -61,7 +62,7 @@ class MoviesViewModel @Inject constructor(
                 )
             }.onFailure { exception ->
                 _uiState.value = MoviesUiState.Error(
-                    exception.message ?: "Не удалось загрузить афишу"
+                    exception.toUserFriendlyMessage("Не удалось загрузить афишу")
                 )
             }
         }

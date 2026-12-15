@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,14 +38,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.cinemaclient.data.model.CinemaDto
 import com.example.cinemaclient.data.model.MovieDto
 import com.example.cinemaclient.data.model.SessionDto
 import com.example.cinemaclient.ui.booking.SeatSelectionActivity
+import com.example.cinemaclient.ui.map.CinemasMapActivity
 import com.example.cinemaclient.ui.theme.CinemaClientTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -205,19 +212,15 @@ fun MovieDetailScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
-                                Spacer(modifier = Modifier.height(8.dp))
+                                Spacer(modifier = Modifier.height(10.dp))
 
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(viewModel.dateOptions) { option ->
-                                        FilterChip(
-                                            selected = state.selectedDate == option.apiDate,
-                                            onClick = { viewModel.onDateSelected(option.apiDate) },
-                                            label = { Text(option.label) }
-                                        )
-                                    }
-                                }
+                                ScheduleDateStripCard(
+                                    dateOptions = viewModel.dateOptions,
+                                    selectedDate = state.selectedDate,
+                                    onDateSelected = { viewModel.onDateSelected(it) }
+                                )
 
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(10.dp))
 
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     item {
@@ -265,10 +268,33 @@ fun MovieDetailScreen(
                                 }
                             }
                         } else {
-                            items(state.filteredSessions, key = { it.id }) { session ->
-                                SessionItemCard(
-                                    session = session,
-                                    onClick = { onSessionClick(session) }
+                            val groupedByCinema = state.filteredSessions
+                                .sortedBy { it.startTime }
+                                .groupBy { it.cinemaName ?: "Кинотеатр" }
+                                .entries
+                                .toList()
+
+                            items(groupedByCinema, key = { it.key }) { (cinemaName, cinemaSessions) ->
+                                val matchedCinema = state.cinemas.firstOrNull {
+                                    it.name.equals(cinemaName, ignoreCase = true)
+                                }
+                                CinemaSessionsSection(
+                                    cinemaName = cinemaName,
+                                    cinema = matchedCinema,
+                                    sessions = cinemaSessions,
+                                    showDateOnCard = state.selectedDate == null,
+                                    onMarkerClick = { cinema ->
+                                        val mapIntent = Intent(context, CinemasMapActivity::class.java).apply {
+                                            if (cinema != null) {
+                                                putExtra(CinemasMapActivity.EXTRA_CINEMA_ID, cinema.id)
+                                                putExtra(CinemasMapActivity.EXTRA_CINEMA_NAME, cinema.name)
+                                            } else {
+                                                putExtra(CinemasMapActivity.EXTRA_CINEMA_NAME, cinemaName)
+                                            }
+                                        }
+                                        context.startActivity(mapIntent)
+                                    },
+                                    onSessionClick = onSessionClick
                                 )
                             }
                         }
@@ -340,7 +366,8 @@ private fun TrailerPlayerDialog(
     trailerUrl: String,
     onDismiss: () -> Unit
 ) {
-    val embedHtml = remember(trailerUrl) { buildTrailerHtml(trailerUrl) }
+    val context = LocalContext.current
+    var isLoading by remember { mutableStateOf(true) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -354,49 +381,112 @@ private fun TrailerPlayerDialog(
             color = Color.Black
         ) {
             Column {
-                Row(
+                // Заголовок фильма сверху на всю ширину
+                Text(
+                    text = title,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = title,
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = onDismiss) {
-                        Text("Закрыть", color = Color.White)
-                    }
-                }
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                )
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
+                        .aspectRatio(16f / 9f),
+                    contentAlignment = Alignment.Center
                 ) {
                     var webViewRef by remember { mutableStateOf<WebView?>(null) }
                     AndroidView(
                         factory = { ctx ->
                             WebView(ctx).apply {
+                                val cookieManager = CookieManager.getInstance()
+                                cookieManager.setAcceptCookie(true)
+                                cookieManager.setAcceptThirdPartyCookies(this, true)
+
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
+                                settings.loadsImagesAutomatically = true
+                                settings.useWideViewPort = true
+                                settings.loadWithOverviewMode = true
                                 settings.mediaPlaybackRequiresUserGesture = false
+                                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                                settings.userAgentString =
+                                    "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+
                                 webChromeClient = WebChromeClient()
-                                webViewClient = WebViewClient()
-                                loadDataWithBaseURL("https://www.youtube.com", embedHtml, "text/html", "UTF-8", null)
+                                webViewClient = object : WebViewClient() {
+                                    override fun onPageCommitVisible(view: WebView?, url: String?) {
+                                        isLoading = false
+                                    }
+                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                        isLoading = false
+                                    }
+                                }
+                                if (trailerUrl.endsWith(".mp4", true) || trailerUrl.endsWith(".webm", true)) {
+                                    val html = """
+                                        <html><body style="margin:0;padding:0;background:#000;display:flex;align-items:center;justify-content:center;height:100vh;">
+                                        <video width="100%" height="100%" controls autoplay playsinline src="$trailerUrl"></video>
+                                        </body></html>
+                                    """.trimIndent()
+                                    loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                                } else {
+                                    val embedUrl = resolveEmbedUrl(trailerUrl)
+                                    val html = """
+                                        <!DOCTYPE html>
+                                        <html>
+                                        <head><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+                                        <body style="margin:0;padding:0;background:#000;overflow:hidden;">
+                                        <iframe src="$embedUrl" width="100%" height="100%" style="position:fixed;top:0;left:0;width:100%;height:100%;border:0;" allow="autoplay; encrypted-media; fullscreen; picture-in-picture; screen-wake-lock;" frameborder="0" allowfullscreen></iframe>
+                                        </body>
+                                        </html>
+                                    """.trimIndent()
+                                    val baseOrigin = try {
+                                        val u = Uri.parse(embedUrl)
+                                        "${u.scheme}://${u.host}"
+                                    } catch (_: Exception) {
+                                        "https://vk.com"
+                                    }
+                                    loadDataWithBaseURL(baseOrigin, html, "text/html", "UTF-8", null)
+                                }
                                 webViewRef = this
                             }
                         },
                         modifier = Modifier.fillMaxSize()
                     )
+                    if (isLoading) {
+                        CircularProgressIndicator(color = Color.White)
+                    }
                     DisposableEffect(Unit) {
                         onDispose {
                             webViewRef?.destroy()
                         }
+                    }
+                }
+
+                // Кнопки управления снизу
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = {
+                        try {
+                            val openUrl = extractIframeSrc(trailerUrl) ?: trailerUrl
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(openUrl)))
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "Не удалось открыть ссылку", Toast.LENGTH_SHORT).show()
+                        }
+                    }) {
+                        Text("Открыть в браузере", color = MaterialTheme.colorScheme.primary)
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("Закрыть", color = Color.White)
                     }
                 }
             }
@@ -404,42 +494,40 @@ private fun TrailerPlayerDialog(
     }
 }
 
-private fun buildTrailerHtml(url: String): String {
-    val ytId = extractYouTubeId(url)
-    return if (ytId != null) {
-        """
-        <html><body style="margin:0;padding:0;background:#000;">
-        <iframe width="100%" height="100%" src="https://www.youtube.com/embed/$ytId?autoplay=1&playsinline=1"
-        frameborder="0" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>
-        </body></html>
-        """.trimIndent()
-    } else if (url.endsWith(".mp4", true) || url.endsWith(".webm", true)) {
-        """
-        <html><body style="margin:0;padding:0;background:#000;display:flex;align-items:center;justify-content:center;height:100vh;">
-        <video width="100%" height="100%" controls autoplay playsinline src="$url"></video>
-        </body></html>
-        """.trimIndent()
-    } else {
-        """
-        <html><body style="margin:0;padding:0;background:#000;">
-        <iframe width="100%" height="100%" src="$url" frameborder="0" allowfullscreen></iframe>
-        </body></html>
-        """.trimIndent()
-    }
+private fun extractIframeSrc(raw: String): String? {
+    if (!raw.contains("<iframe", ignoreCase = true)) return null
+    val srcRegex = Regex("""src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    return srcRegex.find(raw)?.groupValues?.getOrNull(1)?.replace("&amp;", "&")
 }
 
-private fun extractYouTubeId(url: String): String? {
-    return try {
-        val uri = Uri.parse(url)
-        when {
-            uri.host?.contains("youtu.be") == true -> uri.lastPathSegment
-            uri.path?.contains("/shorts/") == true -> uri.lastPathSegment
-            uri.path?.contains("/embed/") == true -> uri.lastPathSegment
-            else -> uri.getQueryParameter("v")
-        }
-    } catch (e: Exception) {
-        null
+private fun resolveEmbedUrl(rawInput: String): String {
+    // Если вставлен готовый HTML <iframe> (например, из VK «Экспортировать») — извлекаем src как есть (со всеми hash-параметрами)
+    extractIframeSrc(rawInput)?.let { return it }
+
+    val rawUrl = rawInput.trim()
+
+    // VK Видео: https://vkvideo.ru/video-73702592_456239608 или https://vk.com/... или https://vk.ru/...
+    val vkRegex = Regex("""(?:vk\.com|vk\.ru|vkvideo\.ru)/video(-?\d+)_(\d+)""")
+    vkRegex.find(rawUrl)?.let { match ->
+        val (oid, id) = match.destructured
+        return "https://vk.com/video_ext.php?oid=$oid&id=$id&hd=2"
     }
+
+    // RuTube: https://rutube.ru/video/<id>/
+    val rutubeRegex = Regex("""rutube\.ru/video/([a-zA-Z0-9]+)""")
+    rutubeRegex.find(rawUrl)?.let { match ->
+        val (id) = match.destructured
+        return "https://rutube.ru/play/embed/$id"
+    }
+
+    // YouTube
+    val ytRegex = Regex("""(?:youtube\.com/watch\?v=|youtu\.be/|youtube\.com/shorts/)([a-zA-Z0-9_-]+)""")
+    ytRegex.find(rawUrl)?.let { match ->
+        val (id) = match.destructured
+        return "https://www.youtube.com/embed/$id?autoplay=1&playsinline=1"
+    }
+
+    return rawUrl
 }
 
 @Composable
@@ -457,7 +545,11 @@ private fun MovieHeaderSection(movie: MovieDto) {
         ) {
             if (!movie.posterUrl.isNullOrBlank()) {
                 AsyncImage(
-                    model = movie.posterUrl,
+                    model = ImageRequest.Builder(LocalContext.current)
+                        .data(movie.posterUrl)
+                        .size(600, 900)
+                        .crossfade(true)
+                        .build(),
                     contentDescription = movie.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -578,62 +670,221 @@ private fun MovieHeaderSection(movie: MovieDto) {
     }
 }
 
+private val ScheduleCyan = Color(0xFF06D6E8)
+
 @Composable
-private fun SessionItemCard(session: SessionDto, onClick: () -> Unit) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+private fun ScheduleDateStripCard(
+    dateOptions: List<DateOption>,
+    selectedDate: String?,
+    onDateSelected: (String?) -> Unit
+) {
+    val activeMonth = dateOptions
+        .firstOrNull { it.apiDate == selectedDate }?.monthName
+        ?: dateOptions.firstOrNull()?.monthName
+        ?: ""
+
+    Surface(
+        color = Color(0xFF09090B),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = activeMonth,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+
+                val isAllDays = selectedDate == null
+                Surface(
+                    color = if (isAllDays) ScheduleCyan else Color(0xFF1C1C20),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onDateSelected(null) }
+                ) {
+                    Text(
+                        text = "Все дни",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isAllDays) Color.Black else Color(0xFF9E9EA4),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(dateOptions, key = { it.apiDate }) { option ->
+                    val isSelected = selectedDate == option.apiDate
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onDateSelected(option.apiDate) }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(56.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isSelected) ScheduleCyan else Color.Transparent)
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = option.dayOfWeek,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (isSelected) Color.Black else Color(0xFF8E8E93)
+                                )
+                                Text(
+                                    text = option.dayOfMonth,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) Color.Black else Color(0xFFA0A0A6)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(5.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .width(26.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(if (isSelected) ScheduleCyan else Color.Transparent)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CinemaSessionsSection(
+    cinemaName: String,
+    cinema: CinemaDto?,
+    sessions: List<SessionDto>,
+    showDateOnCard: Boolean,
+    onMarkerClick: (CinemaDto?) -> Unit,
+    onSessionClick: (SessionDto) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = formatSessionTime(session.startTime),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    text = cinemaName,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                val placeLabel = if (!session.cinemaName.isNullOrBlank()) {
-                    "${session.cinemaName} • ${session.hallName}"
-                } else {
-                    session.hallName
+                if (!cinema?.address.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = cinema!!.address,
+                        fontSize = 13.sp,
+                        color = Color(0xFF8E8E93),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
+            }
+
+            IconButton(onClick = { onMarkerClick(cinema) }) {
+                Icon(
+                    imageVector = Icons.Outlined.LocationOn,
+                    contentDescription = "Показать на карте",
+                    tint = ScheduleCyan,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(sessions, key = { it.id }) { session ->
+                SessionTileCard(
+                    session = session,
+                    showDateOnCard = showDateOnCard,
+                    onClick = { onSessionClick(session) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionTileCard(
+    session: SessionDto,
+    showDateOnCard: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = Color(0xFF151518),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .widthIn(min = 112.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Text(
+                text = formatSessionTime(session.startTime),
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            Text(
+                text = session.hallName,
+                fontSize = 12.sp,
+                color = Color(0xFF8E8E93),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (showDateOnCard) {
                 Text(
-                    text = "${formatSessionDate(session.startTime)} • $placeLabel",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = formatSessionDate(session.startTime),
+                    fontSize = 11.sp,
+                    color = Color(0xFF6E6E73)
                 )
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(
-                        text = session.format,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
+            Spacer(modifier = Modifier.height(10.dp))
 
-                Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = "от ${session.price.toInt()} ₽",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFFB5B5BC)
+            )
 
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Surface(
+                color = Color(0xFF3A3A3E),
+                shape = RoundedCornerShape(6.dp)
+            ) {
                 Text(
-                    text = "${session.price.toInt()} ₽",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = session.format,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    color = Color(0xFFD5D5DA),
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                 )
             }
         }
