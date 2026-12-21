@@ -3,7 +3,9 @@ package com.example.cinemaclient.data.repository
 import com.example.cinemaclient.data.api.CinemaApi
 import com.example.cinemaclient.data.model.BookingRequest
 import com.example.cinemaclient.data.model.BookingResponse
+import com.example.cinemaclient.data.model.CancelBookedSeatsRequest
 import com.example.cinemaclient.data.model.SessionSeatsResponse
+import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -47,6 +49,16 @@ class BookingRepository @Inject constructor(
         return try {
             api.cancelBooking(bookingId)
             Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun cancelBookedSeats(bookingId: Long, bookedSeatIds: List<Long>): Result<BookingResponse> {
+        return try {
+            Result.success(api.cancelBookedSeats(bookingId, CancelBookedSeatsRequest(bookedSeatIds)))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }

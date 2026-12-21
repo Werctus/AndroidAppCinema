@@ -11,6 +11,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -19,7 +20,8 @@ sealed interface ProfileUiState {
     data class Success(
         val profile: UserProfileLocal,
         val bookings: List<BookingResponse>,
-        val actionMessage: String? = null
+        val actionMessage: String? = null,
+        val cancellingBookingId: Long? = null
     ) : ProfileUiState
     data class Error(val message: String) : ProfileUiState
 }
@@ -38,9 +40,10 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun loadProfileAndBookings(actionMessage: String? = null) {
+        if ((_uiState.value as? ProfileUiState.Success)?.cancellingBookingId != null) return
         viewModelScope.launch {
             _uiState.value = ProfileUiState.Loading
-            val profile = authRepository.getUserProfile()
+            val profile = authRepository.refreshUserProfile()
 
             bookingRepository.getMyBookings()
                 .onSuccess { bookings ->
@@ -59,6 +62,7 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun confirmPayment(bookingId: Long) {
+        if ((_uiState.value as? ProfileUiState.Success)?.cancellingBookingId != null) return
         viewModelScope.launch {
             bookingRepository.confirmBooking(bookingId)
                 .onSuccess {
@@ -71,15 +75,32 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
-    fun cancelBooking(bookingId: Long) {
+    fun cancelBooking(bookingId: Long, bookedSeatIds: List<Long>) {
+        val current = _uiState.value as? ProfileUiState.Success ?: return
+        if (bookedSeatIds.isEmpty() || current.cancellingBookingId != null) return
+        _uiState.value = current.copy(cancellingBookingId = bookingId, actionMessage = null)
+
         viewModelScope.launch {
-            bookingRepository.cancelBooking(bookingId)
-                .onSuccess {
-                    loadProfileAndBookings("Бронирование #$bookingId отменено")
+            bookingRepository.cancelBookedSeats(bookingId, bookedSeatIds)
+                .onSuccess { updatedBooking ->
+                    _uiState.update { state ->
+                        if (state !is ProfileUiState.Success) state
+                        else state.copy(
+                            bookings = state.bookings.map { if (it.id == bookingId) updatedBooking else it },
+                            cancellingBookingId = null,
+                            actionMessage = if (updatedBooking.status == "CANCELLED") {
+                                "Бронирование #$bookingId отменено"
+                            } else {
+                                "Выбранные места отменены"
+                            }
+                        )
+                    }
                 }
                 .onFailure { e ->
-                    val current = _uiState.value as? ProfileUiState.Success ?: return@onFailure
-                    _uiState.value = current.copy(actionMessage = e.toUserFriendlyMessage("Ошибка отмены"))
+                    _uiState.update { state ->
+                        if (state is ProfileUiState.Success) state.copy(cancellingBookingId = null) else state
+                    }
+                    loadProfileAndBookings(e.toUserFriendlyMessage("Ошибка отмены выбранных мест"))
                 }
         }
     }

@@ -75,6 +75,20 @@ class TokenManager @Inject constructor(
         return context.dataStore.data.first()[roleKey]
     }
 
+    suspend fun updateUserProfile(
+        role: String?,
+        email: String?,
+        firstName: String?,
+        lastName: String?
+    ) {
+        context.dataStore.edit { prefs ->
+            role?.let { prefs[roleKey] = it }
+            email?.let { prefs[emailKey] = it }
+            firstName?.let { prefs[firstNameKey] = it }
+            lastName?.let { prefs[lastNameKey] = it }
+        }
+    }
+
     suspend fun getUserProfile(): UserProfileLocal {
         val prefs = context.dataStore.data.first()
         return UserProfileLocal(

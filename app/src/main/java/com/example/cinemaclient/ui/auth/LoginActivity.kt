@@ -32,6 +32,10 @@ import dagger.hilt.android.AndroidEntryPoint
 @AndroidEntryPoint
 class LoginActivity : ComponentActivity() {
 
+    companion object {
+        const val EXTRA_RETURN_SIGN_IN_RESULT = "return_sign_in_result"
+    }
+
     private val viewModel: LoginViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,15 +44,26 @@ class LoginActivity : ComponentActivity() {
         setContent {
             CinemaClientTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    AuthScreen(viewModel = viewModel)
+                    AuthScreen(viewModel = viewModel, onSignedIn = ::finishSignIn)
                 }
             }
         }
     }
+
+    private fun finishSignIn() {
+        if (intent.getBooleanExtra(EXTRA_RETURN_SIGN_IN_RESULT, false)) {
+            setResult(RESULT_OK)
+        } else {
+            startActivity(Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            })
+        }
+        finish()
+    }
 }
 
 @Composable
-fun AuthScreen(viewModel: LoginViewModel) {
+fun AuthScreen(viewModel: LoginViewModel, onSignedIn: () -> Unit) {
     val context = LocalContext.current
     var isRegisterMode by remember { mutableStateOf(false) }
 
@@ -63,13 +78,7 @@ fun AuthScreen(viewModel: LoginViewModel) {
 
     LaunchedEffect(loginState) {
         when (loginState) {
-            is LoginUiState.Success -> {
-                val intent = Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                }
-                context.startActivity(intent)
-                (context as? LoginActivity)?.finish()
-            }
+            is LoginUiState.Success -> onSignedIn()
             is LoginUiState.Error -> {
                 Toast.makeText(context, (loginState as LoginUiState.Error).message, Toast.LENGTH_LONG).show()
                 viewModel.resetState()

@@ -27,12 +27,15 @@ class ProfileViewModelTest {
 
     private val sampleProfile = UserProfileLocal("user@test.com", "Максим", "Волков", "USER")
     private val sampleBookings = listOf(
-        BookingResponse(1L, "CONFIRMED", "2026-12-08T12:00:00", 350.0, "Интерстеллар", "Зал 1", "2026-12-10T19:00:00", listOf(SeatInfo(1, 1, 350.0)))
+        BookingResponse(
+            id = 1L, status = "CONFIRMED", totalAmount = 700.0,
+            seats = listOf(SeatInfo(1, 1, 350.0, 11L), SeatInfo(1, 2, 350.0, 12L))
+        )
     )
 
     @Test
     fun `loadProfileAndBookings loads user profile and booking history`() = runTest {
-        coEvery { authRepository.getUserProfile() } returns sampleProfile
+        coEvery { authRepository.refreshUserProfile() } returns sampleProfile
         coEvery { bookingRepository.getMyBookings() } returns Result.success(sampleBookings)
 
         val viewModel = ProfileViewModel(authRepository, bookingRepository)
@@ -45,16 +48,18 @@ class ProfileViewModelTest {
     }
 
     @Test
-    fun `cancelBooking calls repository and reloads list`() = runTest {
-        coEvery { authRepository.getUserProfile() } returns sampleProfile
+    fun `cancelBooking sends only the selected seats and shows the updated booking`() = runTest {
+        coEvery { authRepository.refreshUserProfile() } returns sampleProfile
         coEvery { bookingRepository.getMyBookings() } returns Result.success(sampleBookings)
-        coEvery { bookingRepository.cancelBooking(1L) } returns Result.success(Unit)
+        val updated = sampleBookings.single().let { it.copy(totalAmount = 350.0, seats = it.seats.drop(1)) }
+        coEvery { bookingRepository.cancelBookedSeats(1L, listOf(11L)) } returns Result.success(updated)
 
         val viewModel = ProfileViewModel(authRepository, bookingRepository)
-        viewModel.cancelBooking(1L)
+        viewModel.cancelBooking(1L, listOf(11L))
 
-        coVerify(exactly = 1) { bookingRepository.cancelBooking(1L) }
+        coVerify(exactly = 1) { bookingRepository.cancelBookedSeats(1L, listOf(11L)) }
         val state = viewModel.uiState.value as ProfileUiState.Success
-        assertEquals("Бронирование #1 отменено", state.actionMessage)
+        assertEquals(listOf(updated), state.bookings)
+        assertEquals("Выбранные места отменены", state.actionMessage)
     }
 }

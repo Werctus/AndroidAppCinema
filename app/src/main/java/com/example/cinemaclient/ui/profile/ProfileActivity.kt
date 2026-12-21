@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
@@ -22,11 +23,13 @@ import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -74,7 +77,7 @@ fun ProfileScreen(
     val uiState by viewModel.uiState.collectAsState()
 
     var selectedTicketBooking by remember { mutableStateOf<BookingResponse?>(null) }
-    var bookingToCancel by remember { mutableStateOf<BookingResponse?>(null) }
+    var bookingToCancelId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     val successState = uiState as? ProfileUiState.Success
     LaunchedEffect(successState?.actionMessage) {
@@ -186,7 +189,7 @@ fun ProfileScreen(
                                             shape = RoundedCornerShape(6.dp)
                                         ) {
                                             Text(
-                                                text = "Роль: ${state.profile.role ?: "USER"}",
+                                                text = formatRoleRu(state.profile.role),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                             )
@@ -257,7 +260,8 @@ fun ProfileScreen(
                                     booking = booking,
                                     onShowQr = { selectedTicketBooking = booking },
                                     onPayNow = { viewModel.confirmPayment(booking.id) },
-                                    onCancel = { bookingToCancel = booking }
+                                    onCancel = { bookingToCancelId = booking.id },
+                                    isCancelling = state.cancellingBookingId != null
                                 )
                             }
                         }
@@ -323,30 +327,75 @@ fun ProfileScreen(
         )
     }
 
-    // Диалог подтверждения отмены брони
-    bookingToCancel?.let { booking ->
-        AlertDialog(
-            onDismissRequest = { bookingToCancel = null },
-            title = { Text("Отменить бронь #${booking.id}?") },
-            text = { Text("Выбранные места станут доступны другим зрителям.") },
-            confirmButton = {
-                Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    onClick = {
-                        viewModel.cancelBooking(booking.id)
-                        bookingToCancel = null
-                    }
-                ) {
-                    Text("Отменить бронь")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { bookingToCancel = null }) {
-                    Text("Назад")
-                }
+    successState?.bookings?.firstOrNull { it.id == bookingToCancelId }?.let { booking ->
+        CancelBookedSeatsDialog(
+            booking = booking,
+            onDismiss = { bookingToCancelId = null },
+            onConfirm = { bookedSeatIds ->
+                bookingToCancelId = null
+                viewModel.cancelBooking(booking.id, bookedSeatIds)
             }
         )
     }
+}
+
+@Composable
+private fun CancelBookedSeatsDialog(
+    booking: BookingResponse,
+    onDismiss: () -> Unit,
+    onConfirm: (List<Long>) -> Unit
+) {
+    val seats = booking.seats
+    var selected by rememberSaveable(booking.id) { mutableStateOf(longArrayOf()) }
+    val selectedIds = seats.mapNotNull { it.bookedSeatId?.takeIf { id -> id in selected } }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Какие места отменить?") },
+        text = {
+            Column {
+                Text("Бронь #${booking.id}")
+                LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                    items(seats) { seat ->
+                        val id = seat.bookedSeatId
+                        val checked = id != null && id in selected
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .toggleable(
+                                    value = checked,
+                                    enabled = id != null,
+                                    role = Role.Checkbox,
+                                    onValueChange = { select ->
+                                        if (id != null) {
+                                            selected = if (select) selected + id
+                                            else selected.filterNot { it == id }.toLongArray()
+                                        }
+                                    }
+                                )
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Checkbox(checked = checked, onCheckedChange = null, enabled = id != null)
+                            Text("Ряд ${seat.rowNumber}, место ${seat.seatNumber}")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(selectedIds) },
+                enabled = selectedIds.isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+            ) {
+                Text("Отменить выбранные")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Назад") }
+        }
+    )
 }
 
 @Composable
@@ -354,7 +403,8 @@ private fun BookingHistoryCard(
     booking: BookingResponse,
     onShowQr: () -> Unit,
     onPayNow: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    isCancelling: Boolean
 ) {
     val (statusLabel, statusBg, statusFg) = when (booking.status.uppercase()) {
         "CONFIRMED" -> Triple("Оплачено", Color(0xFFE8F5E9), Color(0xFF2E7D32))
@@ -451,17 +501,30 @@ private fun BookingHistoryCard(
                     if (isPending) {
                         Button(
                             onClick = onPayNow,
+                            enabled = !isCancelling,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("Оплатить")
                         }
                     }
-                    OutlinedButton(onClick = onCancel) {
-                        Text("Отменить")
+                    if (booking.ticket?.admittedAt == null && booking.seats.any { it.bookedSeatId != null }) {
+                        OutlinedButton(onClick = onCancel, enabled = !isCancelling) {
+                            Text("Отменить места")
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+private fun formatRoleRu(role: String?): String {
+    return when (role?.uppercase()) {
+        "ADMIN" -> "Администратор"
+        "MANAGER" -> "Менеджер"
+        "CASHIER" -> "Кассир"
+        "USER", null, "" -> "Пользователь"
+        else -> role
     }
 }
 

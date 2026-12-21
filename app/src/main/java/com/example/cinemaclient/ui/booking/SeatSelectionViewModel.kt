@@ -1,5 +1,6 @@
 package com.example.cinemaclient.ui.booking
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.cinemaclient.data.model.BookingResponse
@@ -9,10 +10,13 @@ import com.example.cinemaclient.data.repository.AuthRepository
 import com.example.cinemaclient.data.repository.BookingRepository
 import com.example.cinemaclient.util.toUserFriendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 import javax.inject.Inject
 
 sealed interface SeatSelectionUiState {
@@ -42,7 +46,8 @@ sealed interface BookingFlowState {
 @HiltViewModel
 class SeatSelectionViewModel @Inject constructor(
     private val bookingRepository: BookingRepository,
-    private val authRepository: AuthRepository
+    private val authRepository: AuthRepository,
+    private val savedState: SavedStateHandle
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<SeatSelectionUiState>(SeatSelectionUiState.Loading)
@@ -52,14 +57,55 @@ class SeatSelectionViewModel @Inject constructor(
     val bookingFlowState: StateFlow<BookingFlowState> = _bookingFlowState.asStateFlow()
 
     private var currentSessionId: Long = -1L
+    private var seatLoad: Job? = null
+
+    fun openSession(sessionId: Long) {
+        if (currentSessionId != sessionId) loadSeats(sessionId)
+    }
 
     fun loadSeats(sessionId: Long) {
+        if ((_uiState.value as? SeatSelectionUiState.Success)?.isSubmitting == true) return
+        loadSeats(sessionId, resumeSelection = null)
+    }
+
+    fun beginSignIn() {
+        savedState["signInSeats"] = savedState.get<LongArray>("selectedSeats")
+        resetBookingFlow()
+    }
+
+    fun onSignInResult(signedIn: Boolean) {
+        val originalSelection = savedState.remove<LongArray>("signInSeats")?.toSet().orEmpty()
+        if (signedIn && originalSelection.isNotEmpty() && currentSessionId != -1L) {
+            loadSeats(currentSessionId, resumeSelection = originalSelection)
+        }
+    }
+
+    private fun loadSeats(sessionId: Long, resumeSelection: Set<Long>?) {
+        if (savedState.get<Long>("seatSessionId") != sessionId) {
+            savedState["seatSessionId"] = sessionId
+            savedState.remove<LongArray>("selectedSeats")
+            savedState.remove<LongArray>("signInSeats")
+        }
         currentSessionId = sessionId
-        viewModelScope.launch {
+        val requested = resumeSelection ?: savedState.get<LongArray>("selectedSeats")?.toSet().orEmpty()
+        seatLoad?.cancel()
+        seatLoad = viewModelScope.launch {
             _uiState.value = SeatSelectionUiState.Loading
-            bookingRepository.getSessionSeats(sessionId)
+            val seats = bookingRepository.getSessionSeats(sessionId)
+            ensureActive()
+            seats
                 .onSuccess { response ->
-                    _uiState.value = SeatSelectionUiState.Success(data = response)
+                    val available = response.seats.filter { it.isAvailable && it.id in requested }
+                        .map(SeatDto::id).toSet()
+                    savedState["selectedSeats"] = available.toLongArray()
+                    _uiState.value = SeatSelectionUiState.Success(response, selectedSeatIds = available)
+                    if (resumeSelection != null && available != requested) {
+                        _bookingFlowState.value = BookingFlowState.Error(
+                            "Некоторые выбранные места уже заняты. Проверьте выбор и забронируйте снова."
+                        )
+                    } else if (resumeSelection != null) {
+                        createBooking()
+                    }
                 }
                 .onFailure { e ->
                     _uiState.value = SeatSelectionUiState.Error(
@@ -79,6 +125,7 @@ class SeatSelectionViewModel @Inject constructor(
         } else {
             current.selectedSeatIds + seat.id
         }
+        savedState["selectedSeats"] = updatedIds.toLongArray()
         _uiState.value = current.copy(selectedSeatIds = updatedIds)
     }
 
@@ -86,25 +133,29 @@ class SeatSelectionViewModel @Inject constructor(
         val current = _uiState.value as? SeatSelectionUiState.Success ?: return
         if (current.selectedSeatIds.isEmpty() || current.isSubmitting) return
 
+        val sessionId = currentSessionId
+        _uiState.value = current.copy(isSubmitting = true)
         viewModelScope.launch {
             val token = authRepository.getToken()
             if (token.isNullOrBlank()) {
+                _uiState.value = current
                 _bookingFlowState.value = BookingFlowState.AuthRequired
                 return@launch
             }
 
-            _uiState.value = current.copy(isSubmitting = true)
-            bookingRepository.createBooking(currentSessionId, current.selectedSeatIds.toList())
+            bookingRepository.createBooking(sessionId, current.selectedSeatIds.toList())
                 .onSuccess { booking ->
+                    savedState.remove<LongArray>("selectedSeats")
                     _bookingFlowState.value = BookingFlowState.PendingPayment(booking)
-                    // Обновляем схему зала, чтобы забронированные места стали занятыми
-                    loadSeats(currentSessionId)
+                    loadSeats(sessionId, resumeSelection = null)
                 }
                 .onFailure { e ->
-                    _uiState.value = current.copy(isSubmitting = false)
-                    _bookingFlowState.value = BookingFlowState.Error(
-                        e.toUserFriendlyMessage("Ошибка при создании брони")
-                    )
+                    _uiState.value = current
+                    _bookingFlowState.value = if (e is HttpException && e.code() == 401) {
+                        BookingFlowState.AuthRequired
+                    } else {
+                        BookingFlowState.Error(e.toUserFriendlyMessage("Ошибка при создании брони"))
+                    }
                 }
         }
     }

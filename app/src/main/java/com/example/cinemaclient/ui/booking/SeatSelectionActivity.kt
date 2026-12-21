@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -46,6 +47,9 @@ class SeatSelectionActivity : ComponentActivity() {
     }
 
     private val viewModel: SeatSelectionViewModel by viewModels()
+    private val signIn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        viewModel.onSignInResult(result.resultCode == RESULT_OK)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,7 +61,7 @@ class SeatSelectionActivity : ComponentActivity() {
             return
         }
 
-        viewModel.loadSeats(sessionId)
+        viewModel.openSession(sessionId)
 
         setContent {
             CinemaClientTheme {
@@ -66,7 +70,9 @@ class SeatSelectionActivity : ComponentActivity() {
                     sessionId = sessionId,
                     onBackClick = { finish() },
                     onLoginRequired = {
-                        startActivity(Intent(this, LoginActivity::class.java))
+                        signIn.launch(Intent(this, LoginActivity::class.java).apply {
+                            putExtra(LoginActivity.EXTRA_RETURN_SIGN_IN_RESULT, true)
+                        })
                     }
                 )
             }
@@ -283,7 +289,7 @@ fun SeatSelectionScreen(
                 },
                 confirmButton = {
                     Button(onClick = {
-                        viewModel.resetBookingFlow()
+                        viewModel.beginSignIn()
                         onLoginRequired()
                     }) {
                         Text("Войти")

@@ -1,5 +1,6 @@
 package com.example.cinemaclient.ui.booking
 
+import androidx.lifecycle.SavedStateHandle
 import com.example.cinemaclient.MainDispatcherRule
 import com.example.cinemaclient.data.model.BookingResponse
 import com.example.cinemaclient.data.model.SeatDto
@@ -9,6 +10,7 @@ import com.example.cinemaclient.data.model.TicketInfo
 import com.example.cinemaclient.data.repository.AuthRepository
 import com.example.cinemaclient.data.repository.BookingRepository
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
@@ -48,7 +50,7 @@ class SeatSelectionViewModelTest {
     fun `toggleSeat selects available seats and ignores occupied seats`() = runTest {
         coEvery { bookingRepository.getSessionSeats(10L) } returns Result.success(sampleSessionSeats)
 
-        val viewModel = SeatSelectionViewModel(bookingRepository, authRepository)
+        val viewModel = SeatSelectionViewModel(bookingRepository, authRepository, SavedStateHandle())
         viewModel.loadSeats(10L)
 
         viewModel.toggleSeat(seatStandardOccupied) // Занятое место не должно добавиться
@@ -78,7 +80,7 @@ class SeatSelectionViewModelTest {
         coEvery { bookingRepository.createBooking(10L, listOf(101L)) } returns Result.success(pendingBooking)
         coEvery { bookingRepository.confirmBooking(55L) } returns Result.success(confirmedBooking)
 
-        val viewModel = SeatSelectionViewModel(bookingRepository, authRepository)
+        val viewModel = SeatSelectionViewModel(bookingRepository, authRepository, SavedStateHandle())
         viewModel.loadSeats(10L)
         viewModel.toggleSeat(seatStandardFree)
         viewModel.createBooking()
@@ -96,11 +98,64 @@ class SeatSelectionViewModelTest {
         coEvery { authRepository.getToken() } returns null
         coEvery { bookingRepository.getSessionSeats(10L) } returns Result.success(sampleSessionSeats)
 
-        val viewModel = SeatSelectionViewModel(bookingRepository, authRepository)
+        val viewModel = SeatSelectionViewModel(bookingRepository, authRepository, SavedStateHandle())
         viewModel.loadSeats(10L)
         viewModel.toggleSeat(seatStandardFree)
         viewModel.createBooking()
 
         assertTrue(viewModel.bookingFlowState.value is BookingFlowState.AuthRequired)
+    }
+
+    @Test
+    fun `successful sign in resumes booking the original seats after recreation`() = runTest {
+        val savedState = SavedStateHandle()
+        coEvery { authRepository.getToken() } returnsMany listOf(null, "signed-in-token")
+        coEvery { bookingRepository.getSessionSeats(10L) } returns Result.success(sampleSessionSeats)
+        val booking = BookingResponse(
+            id = 56L, status = "PENDING", totalAmount = 875.0,
+            seats = listOf(SeatInfo(1, 1, 350.0), SeatInfo(2, 1, 525.0))
+        )
+        coEvery { bookingRepository.createBooking(10L, listOf(101L, 103L)) } returns Result.success(booking)
+
+        val guest = SeatSelectionViewModel(bookingRepository, authRepository, savedState)
+        guest.openSession(10L)
+        guest.toggleSeat(seatStandardFree)
+        guest.toggleSeat(seatVipFree)
+        guest.createBooking()
+        assertEquals(BookingFlowState.AuthRequired, guest.bookingFlowState.value)
+        guest.beginSignIn()
+
+        val restored = SeatSelectionViewModel(bookingRepository, authRepository, savedState)
+        restored.openSession(10L)
+        restored.onSignInResult(signedIn = true)
+
+        coVerify(exactly = 1) { bookingRepository.createBooking(10L, listOf(101L, 103L)) }
+        assertEquals(BookingFlowState.PendingPayment(booking), restored.bookingFlowState.value)
+    }
+
+    @Test
+    fun `signing in keeps available selections without booking a smaller group silently`() = runTest {
+        val savedState = SavedStateHandle()
+        val unavailable = sampleSessionSeats.copy(seats = listOf(
+            seatStandardFree, seatStandardOccupied, seatVipFree.copy(isAvailable = false)
+        ))
+        coEvery { authRepository.getToken() } returns null
+        coEvery { bookingRepository.getSessionSeats(10L) } returnsMany listOf(
+            Result.success(sampleSessionSeats), Result.success(unavailable)
+        )
+        val viewModel = SeatSelectionViewModel(bookingRepository, authRepository, savedState)
+        viewModel.openSession(10L)
+        viewModel.toggleSeat(seatStandardFree)
+        viewModel.toggleSeat(seatVipFree)
+        viewModel.createBooking()
+        viewModel.beginSignIn()
+
+        val restored = SeatSelectionViewModel(bookingRepository, authRepository, savedState)
+        restored.openSession(10L)
+        restored.onSignInResult(signedIn = true)
+
+        coVerify(exactly = 0) { bookingRepository.createBooking(any(), any()) }
+        assertEquals(setOf(101L), (restored.uiState.value as SeatSelectionUiState.Success).selectedSeatIds)
+        assertTrue(restored.bookingFlowState.value is BookingFlowState.Error)
     }
 }

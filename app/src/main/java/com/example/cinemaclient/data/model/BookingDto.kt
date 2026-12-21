@@ -5,6 +5,8 @@ data class BookingRequest(
     val seatIds: List<Long>
 )
 
+data class CancelBookedSeatsRequest(val bookedSeatIds: List<Long>)
+
 data class BookingResponse(
     val id: Long,
     val status: String,
@@ -20,12 +22,14 @@ data class BookingResponse(
 data class SeatInfo(
     val rowNumber: Int,
     val seatNumber: Int,
-    val price: Double
+    val price: Double,
+    val bookedSeatId: Long? = null
 )
 
 data class TicketInfo(
     val id: Long,
     val ticketNumber: String,
     val qrCode: String,
-    val createdAt: String? = null
+    val createdAt: String? = null,
+    val admittedAt: String? = null
 )

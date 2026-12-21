@@ -53,6 +53,21 @@ class AuthRepository @Inject constructor(
 
     suspend fun getUserProfile() = tokenManager.getUserProfile()
 
+    suspend fun refreshUserProfile(): com.example.cinemaclient.data.local.UserProfileLocal {
+        return try {
+            val me = api.getMe()
+            tokenManager.updateUserProfile(
+                role = me.role,
+                email = me.email,
+                firstName = me.firstName,
+                lastName = me.lastName
+            )
+            tokenManager.getUserProfile()
+        } catch (_: Exception) {
+            tokenManager.getUserProfile()
+        }
+    }
+
     suspend fun logoutOtherDevices(): Result<AuthResponse> {
         return try {
             val response = api.logoutOtherDevices()

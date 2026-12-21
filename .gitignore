@@ -9,7 +9,11 @@
 /.idea/assetWizardSettings.xml
 .DS_Store
 /build
+/graphify-out
+/cashier/build
 /captures
 .externalNativeBuild
 .cxx
+*.md
+*.log
 local.properties

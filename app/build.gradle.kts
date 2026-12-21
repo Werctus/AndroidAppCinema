@@ -80,4 +80,7 @@ dependencies {
 
     // Генерация QR-кода (ZXing)
     implementation("com.google.zxing:core:3.5.3")
+
+    // Нативная карта (OpenStreetMap / osmdroid)
+    implementation("org.osmdroid:osmdroid-android:6.1.18")
 }

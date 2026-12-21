@@ -17,6 +17,9 @@ interface CinemaApi {
     @POST("api/auth/logout-all")
     suspend fun logoutOtherDevices(): AuthResponse
 
+    @GET("api/auth/me")
+    suspend fun getMe(): UserResponse
+
     @GET("api/public/movies")
     suspend fun getMovies(): List<MovieDto>
 
@@ -69,6 +72,12 @@ interface CinemaApi {
     suspend fun cancelBooking(
         @Path("id") bookingId: Long
     )
+
+    @POST("api/bookings/{id}/seats/cancel")
+    suspend fun cancelBookedSeats(
+        @Path("id") bookingId: Long,
+        @Body request: CancelBookedSeatsRequest
+    ): BookingResponse
 
     @GET("api/bookings/{id}/ticket")
     suspend fun getTicket(

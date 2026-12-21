@@ -2,8 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Разрешение на доступ к интернету -->
+    <!-- Разрешение на доступ к интернету и состоянию сети -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:name=".CinemaApplication"
@@ -36,6 +37,7 @@
         <!-- Детали фильма и расписание сеансов -->
         <activity
             android:name=".ui.movie.MovieDetailActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
             android:exported="false" />
 
         <!-- Выбор мест на схеме зала и бронирование -->

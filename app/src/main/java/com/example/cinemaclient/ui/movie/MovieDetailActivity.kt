@@ -2,14 +2,20 @@ package com.example.cinemaclient.ui.movie
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -23,6 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
@@ -31,19 +39,25 @@ import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.cinemaclient.data.model.CinemaDto
@@ -77,16 +91,18 @@ class MovieDetailActivity : ComponentActivity() {
 
         setContent {
             CinemaClientTheme {
-                MovieDetailScreen(
-                    viewModel = viewModel,
-                    onBackClick = { finish() },
-                    onSessionClick = { session ->
-                        val intent = Intent(this, SeatSelectionActivity::class.java).apply {
-                            putExtra(SeatSelectionActivity.EXTRA_SESSION_ID, session.id)
+                Box(Modifier.fillMaxSize()) {
+                    MovieDetailScreen(
+                        viewModel = viewModel,
+                        onBackClick = { finish() },
+                        onSessionClick = { session ->
+                            val intent = Intent(this@MovieDetailActivity, SeatSelectionActivity::class.java).apply {
+                                putExtra(SeatSelectionActivity.EXTRA_SESSION_ID, session.id)
+                            }
+                            startActivity(intent)
                         }
-                        startActivity(intent)
-                    }
-                )
+                    )
+                }
             }
         }
     }
@@ -101,9 +117,11 @@ fun MovieDetailScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
-    var showTrailerPlayer by remember { mutableStateOf(false) }
+    var showTrailerPlayer by rememberSaveable { mutableStateOf(false) }
 
     val successState = uiState as? MovieDetailUiState.Success
+    val trailerUrl = successState?.movie?.trailerUrl
+    val isTrailerVisible = showTrailerPlayer && !trailerUrl.isNullOrBlank()
     LaunchedEffect(successState?.ratingMessage) {
         successState?.ratingMessage?.let { msg ->
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -114,6 +132,7 @@ fun MovieDetailScreen(
     val titleText = successState?.movie?.title ?: "О фильме"
 
     Scaffold(
+        modifier = if (isTrailerVisible) Modifier.clearAndSetSemantics {} else Modifier,
         topBar = {
             TopAppBar(
                 title = { Text(titleText, maxLines = 1) },
@@ -268,16 +287,21 @@ fun MovieDetailScreen(
                                 }
                             }
                         } else {
+                            val singleCinemaFallback = state.cinemas.singleOrNull()
                             val groupedByCinema = state.filteredSessions
                                 .sortedBy { it.startTime }
-                                .groupBy { it.cinemaName ?: "Кинотеатр" }
+                                .groupBy {
+                                    it.cinemaName?.takeIf { name -> name.isNotBlank() }
+                                        ?: singleCinemaFallback?.name
+                                        ?: "Кинотеатр"
+                                }
                                 .entries
                                 .toList()
 
                             items(groupedByCinema, key = { it.key }) { (cinemaName, cinemaSessions) ->
                                 val matchedCinema = state.cinemas.firstOrNull {
                                     it.name.equals(cinemaName, ignoreCase = true)
-                                }
+                                } ?: singleCinemaFallback
                                 CinemaSessionsSection(
                                     cinemaName = cinemaName,
                                     cinema = matchedCinema,
@@ -304,12 +328,14 @@ fun MovieDetailScreen(
         }
     }
 
-    if (showTrailerPlayer && successState?.movie?.trailerUrl != null) {
-        TrailerPlayerDialog(
-            title = successState.movie.title,
-            trailerUrl = successState.movie.trailerUrl,
-            onDismiss = { showTrailerPlayer = false }
-        )
+    if (isTrailerVisible) {
+        key(trailerUrl) {
+            TrailerPlayer(
+                title = successState.movie.title,
+                trailerUrl = trailerUrl,
+                onDismiss = { showTrailerPlayer = false }
+            )
+        }
     }
 }
 
@@ -361,133 +387,246 @@ private fun MovieRatingSection(
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun TrailerPlayerDialog(
+private fun TrailerPlayer(
     title: String,
     trailerUrl: String,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val activity = LocalActivity.current
     var isLoading by remember { mutableStateOf(true) }
+    var isFullscreen by rememberSaveable { mutableStateOf(false) }
+    var customFullscreenView by remember { mutableStateOf<View?>(null) }
+    var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    fun clearCustomView() {
+        customFullscreenView = null
+        customViewCallback = null
+    }
+
+    fun exitCustomFullscreen() {
+        val callback = customViewCallback
+        clearCustomView()
+        callback?.onCustomViewHidden()
+    }
+
+    val inFullscreen = isFullscreen || customFullscreenView != null
+    val fillsWindow = inFullscreen ||
+        LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    DisposableEffect(activity, inFullscreen) {
+        if (activity == null || !inFullscreen) {
+            onDispose {}
+        } else {
+            val previousOrientation = activity.requestedOrientation
+            val insets = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+            val previousBehavior = insets.systemBarsBehavior
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            insets.hide(WindowInsetsCompat.Type.systemBars())
+            onDispose {
+                insets.show(WindowInsetsCompat.Type.systemBars())
+                insets.systemBarsBehavior = previousBehavior
+                activity.requestedOrientation = previousOrientation
+            }
+        }
+    }
+
+    BackHandler {
+        when {
+            customFullscreenView != null -> exitCustomFullscreen()
+            isFullscreen -> isFullscreen = false
+            else -> onDismiss()
+        }
+    }
+
+    // Keep the same WebView in the activity window while Android resizes it.
+    Box(
+        modifier = Modifier.fillMaxSize().semantics { paneTitle = title },
+        contentAlignment = Alignment.Center
     ) {
+        if (!fillsWindow) {
+            Spacer(
+                Modifier.matchParentSize()
+                    .background(Color.Black.copy(alpha = 0.60f))
+                    .clickable(interactionSource = null, indication = null, onClick = onDismiss)
+            )
+        }
         Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            shape = RoundedCornerShape(16.dp),
+            modifier = if (fillsWindow) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+            },
+            shape = RoundedCornerShape(if (fillsWindow) 0.dp else 16.dp),
             color = Color.Black
         ) {
-            Column {
-                // Заголовок фильма сверху на всю ширину
-                Text(
-                    text = title,
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-                    AndroidView(
-                        factory = { ctx ->
-                            WebView(ctx).apply {
-                                val cookieManager = CookieManager.getInstance()
-                                cookieManager.setAcceptCookie(true)
-                                cookieManager.setAcceptThirdPartyCookies(this, true)
-
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.loadsImagesAutomatically = true
-                                settings.useWideViewPort = true
-                                settings.loadWithOverviewMode = true
-                                settings.mediaPlaybackRequiresUserGesture = false
-                                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                                settings.userAgentString =
-                                    "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-
-                                webChromeClient = WebChromeClient()
-                                webViewClient = object : WebViewClient() {
-                                    override fun onPageCommitVisible(view: WebView?, url: String?) {
-                                        isLoading = false
-                                    }
-                                    override fun onPageFinished(view: WebView?, url: String?) {
-                                        isLoading = false
-                                    }
-                                }
-                                if (trailerUrl.endsWith(".mp4", true) || trailerUrl.endsWith(".webm", true)) {
-                                    val html = """
-                                        <html><body style="margin:0;padding:0;background:#000;display:flex;align-items:center;justify-content:center;height:100vh;">
-                                        <video width="100%" height="100%" controls autoplay playsinline src="$trailerUrl"></video>
-                                        </body></html>
-                                    """.trimIndent()
-                                    loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
-                                } else {
-                                    val embedUrl = resolveEmbedUrl(trailerUrl)
-                                    val html = """
-                                        <!DOCTYPE html>
-                                        <html>
-                                        <head><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
-                                        <body style="margin:0;padding:0;background:#000;overflow:hidden;">
-                                        <iframe src="$embedUrl" width="100%" height="100%" style="position:fixed;top:0;left:0;width:100%;height:100%;border:0;" allow="autoplay; encrypted-media; fullscreen; picture-in-picture; screen-wake-lock;" frameborder="0" allowfullscreen></iframe>
-                                        </body>
-                                        </html>
-                                    """.trimIndent()
-                                    val baseOrigin = try {
-                                        val u = Uri.parse(embedUrl)
-                                        "${u.scheme}://${u.host}"
-                                    } catch (_: Exception) {
-                                        "https://vk.com"
-                                    }
-                                    loadDataWithBaseURL(baseOrigin, html, "text/html", "UTF-8", null)
-                                }
-                                webViewRef = this
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    if (isLoading) {
-                        CircularProgressIndicator(color = Color.White)
+            Box(modifier = if (fillsWindow) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
+                Column(modifier = if (fillsWindow) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
+                    if (!fillsWindow) {
+                        Text(
+                            text = title,
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        )
                     }
-                    DisposableEffect(Unit) {
-                        onDispose {
-                            webViewRef?.destroy()
+
+                    Box(
+                        modifier = if (fillsWindow) {
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        } else {
+                            Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f)
+                        },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AndroidView(
+                            factory = { ctx ->
+                                WebView(ctx).apply {
+                                    val cookieManager = CookieManager.getInstance()
+                                    cookieManager.setAcceptCookie(true)
+                                    cookieManager.setAcceptThirdPartyCookies(this, true)
+
+                                    settings.javaScriptEnabled = true
+                                    settings.domStorageEnabled = true
+                                    settings.loadsImagesAutomatically = true
+                                    settings.useWideViewPort = true
+                                    settings.loadWithOverviewMode = true
+                                    settings.mediaPlaybackRequiresUserGesture = false
+                                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                                    settings.userAgentString =
+                                        "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+
+                                    webChromeClient = object : WebChromeClient() {
+                                        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                            if (view == null || customFullscreenView != null) {
+                                                callback?.onCustomViewHidden()
+                                                return
+                                            }
+                                            customFullscreenView = view
+                                            customViewCallback = callback
+                                        }
+
+                                        override fun onHideCustomView() {
+                                            clearCustomView()
+                                        }
+                                    }
+                                    webViewClient = object : WebViewClient() {
+                                        override fun onPageCommitVisible(view: WebView?, url: String?) {
+                                            isLoading = false
+                                        }
+                                        override fun onPageFinished(view: WebView?, url: String?) {
+                                            isLoading = false
+                                        }
+                                    }
+                                    if (trailerUrl.endsWith(".mp4", true) || trailerUrl.endsWith(".webm", true)) {
+                                        val html = """
+                                            <html><body style="margin:0;padding:0;background:#000;display:flex;align-items:center;justify-content:center;height:100vh;">
+                                            <video width="100%" height="100%" controls autoplay playsinline src="$trailerUrl"></video>
+                                            </body></html>
+                                        """.trimIndent()
+                                        loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                                    } else {
+                                        val embedUrl = resolveEmbedUrl(trailerUrl)
+                                        val html = """
+                                            <!DOCTYPE html>
+                                            <html>
+                                            <head><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+                                            <body style="margin:0;padding:0;background:#000;overflow:hidden;">
+                                            <iframe src="$embedUrl" width="100%" height="100%" style="position:fixed;top:0;left:0;width:100%;height:100%;border:0;" allow="autoplay; encrypted-media; fullscreen; picture-in-picture; screen-wake-lock;" frameborder="0" allowfullscreen></iframe>
+                                            </body>
+                                            </html>
+                                        """.trimIndent()
+                                        val baseOrigin = try {
+                                            val u = Uri.parse(embedUrl)
+                                            "${u.scheme}://${u.host}"
+                                        } catch (_: Exception) {
+                                            "https://vk.com"
+                                        }
+                                        loadDataWithBaseURL(baseOrigin, html, "text/html", "UTF-8", null)
+                                    }
+                                }
+                            },
+                            onRelease = { webView ->
+                                exitCustomFullscreen()
+                                webView.stopLoading()
+                                webView.destroy()
+                            },
+                            update = {},
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (isLoading) {
+                            CircularProgressIndicator(color = Color.White)
+                        }
+                    }
+
+                    // Кнопки управления снизу
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = {
+                            try {
+                                val openUrl = extractIframeSrc(trailerUrl) ?: trailerUrl
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(openUrl)))
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "Не удалось открыть ссылку", Toast.LENGTH_SHORT).show()
+                            }
+                        }) {
+                            Text("Открыть в браузере", color = MaterialTheme.colorScheme.primary)
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { isFullscreen = !isFullscreen }) {
+                                Icon(
+                                    imageVector = if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                    contentDescription = if (isFullscreen) "Свернуть" else "На весь экран",
+                                    tint = Color.White
+                                )
+                            }
+                            TextButton(onClick = onDismiss) {
+                                Text("Закрыть", color = Color.White)
+                            }
                         }
                     }
                 }
 
-                // Кнопки управления снизу
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = {
-                        try {
-                            val openUrl = extractIframeSrc(trailerUrl) ?: trailerUrl
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(openUrl)))
-                        } catch (_: Exception) {
-                            Toast.makeText(context, "Не удалось открыть ссылку", Toast.LENGTH_SHORT).show()
-                        }
-                    }) {
-                        Text("Открыть в браузере", color = MaterialTheme.colorScheme.primary)
-                    }
-                    TextButton(onClick = onDismiss) {
-                        Text("Закрыть", color = Color.White)
-                    }
+                // Нативный полноэкранный оверлей из HTML5-плеера (onShowCustomView)
+                customFullscreenView?.let { fsView ->
+                    AndroidView(
+                        factory = { FrameLayout(it) },
+                        update = { container ->
+                            if (fsView.parent !== container) {
+                                container.removeAllViews()
+                                (fsView.parent as? android.view.ViewGroup)?.removeView(fsView)
+                                container.addView(
+                                    fsView,
+                                    FrameLayout.LayoutParams(
+                                        FrameLayout.LayoutParams.MATCH_PARENT,
+                                        FrameLayout.LayoutParams.MATCH_PARENT
+                                    )
+                                )
+                            }
+                        },
+                        onRelease = { it.removeAllViews() },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
+                            .windowInsetsPadding(WindowInsets.displayCutout)
+                    )
                 }
             }
         }
