@@ -8,7 +8,7 @@ data class SessionDto(
     val hallName: String,
     val cinemaName: String? = null,
     val startTime: String,
-    val price: Double,
+    val price: Long,
     val format: String,
     val duration: Int? = null
 )
@@ -21,7 +21,7 @@ data class SessionSeatsResponse(
     val hallName: String,
     val cinemaName: String? = null,
     val startTime: String,
-    val basePrice: Double,
+    val basePrice: Long,
     val format: String,
     val totalRows: Int,
     val totalSeats: Int,
@@ -33,7 +33,9 @@ data class SeatDto(
     val rowNumber: Int,
     val seatNumber: Int,
     val seatType: String,
-    val price: Double,
+    val price: Long,
     @SerializedName(value = "isAvailable", alternate = ["available"])
-    val isAvailable: Boolean
+    val isAvailable: Boolean,
+    val layoutRow: Int? = null,
+    val layoutColumn: Int? = null
 )

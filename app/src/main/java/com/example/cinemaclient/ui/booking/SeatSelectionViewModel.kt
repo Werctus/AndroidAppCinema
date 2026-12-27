@@ -3,9 +3,11 @@ package com.example.cinemaclient.ui.booking
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.cinemaclient.data.model.BookingPaymentMethod
 import com.example.cinemaclient.data.model.BookingResponse
 import com.example.cinemaclient.data.model.SeatDto
 import com.example.cinemaclient.data.model.SessionSeatsResponse
+import com.example.cinemaclient.data.model.TestCardPaymentRequest
 import com.example.cinemaclient.data.repository.AuthRepository
 import com.example.cinemaclient.data.repository.BookingRepository
 import com.example.cinemaclient.util.toUserFriendlyMessage
@@ -29,7 +31,7 @@ sealed interface SeatSelectionUiState {
         val selectedSeats: List<SeatDto>
             get() = data.seats.filter { it.id in selectedSeatIds }
 
-        val totalPrice: Double
+        val totalPrice: Long
             get() = selectedSeats.sumOf { it.price }
     }
     data class Error(val message: String) : SeatSelectionUiState
@@ -38,7 +40,11 @@ sealed interface SeatSelectionUiState {
 sealed interface BookingFlowState {
     object Idle : BookingFlowState
     object AuthRequired : BookingFlowState
-    data class PendingPayment(val booking: BookingResponse) : BookingFlowState
+    data class PendingPayment(
+        val booking: BookingResponse,
+        val paying: Boolean = false,
+        val paymentError: String? = null
+    ) : BookingFlowState
     data class ConfirmedTicket(val booking: BookingResponse) : BookingFlowState
     data class Error(val message: String) : BookingFlowState
 }
@@ -104,7 +110,7 @@ class SeatSelectionViewModel @Inject constructor(
                             "Некоторые выбранные места уже заняты. Проверьте выбор и забронируйте снова."
                         )
                     } else if (resumeSelection != null) {
-                        createBooking()
+                        createBooking(savedState.get<BookingPaymentMethod>("paymentMethod") ?: BookingPaymentMethod.BOX_OFFICE)
                     }
                 }
                 .onFailure { e ->
@@ -129,11 +135,12 @@ class SeatSelectionViewModel @Inject constructor(
         _uiState.value = current.copy(selectedSeatIds = updatedIds)
     }
 
-    fun createBooking() {
+    fun createBooking(paymentMethod: BookingPaymentMethod = BookingPaymentMethod.BOX_OFFICE) {
         val current = _uiState.value as? SeatSelectionUiState.Success ?: return
         if (current.selectedSeatIds.isEmpty() || current.isSubmitting) return
 
         val sessionId = currentSessionId
+        savedState["paymentMethod"] = paymentMethod
         _uiState.value = current.copy(isSubmitting = true)
         viewModelScope.launch {
             val token = authRepository.getToken()
@@ -143,7 +150,7 @@ class SeatSelectionViewModel @Inject constructor(
                 return@launch
             }
 
-            bookingRepository.createBooking(sessionId, current.selectedSeatIds.toList())
+            bookingRepository.createBooking(sessionId, current.selectedSeatIds.toList(), paymentMethod)
                 .onSuccess { booking ->
                     savedState.remove<LongArray>("selectedSeats")
                     _bookingFlowState.value = BookingFlowState.PendingPayment(booking)
@@ -160,21 +167,25 @@ class SeatSelectionViewModel @Inject constructor(
         }
     }
 
-    fun confirmPayment(bookingId: Long) {
+    fun payWithTestCard(bookingId: Long, payment: TestCardPaymentRequest) {
+        val pending = _bookingFlowState.value as? BookingFlowState.PendingPayment ?: return
+        if (pending.paying || pending.booking.id != bookingId) return
+        _bookingFlowState.value = pending.copy(paying = true, paymentError = null)
         viewModelScope.launch {
-            bookingRepository.confirmBooking(bookingId)
+            bookingRepository.payWithTestCard(bookingId, payment)
                 .onSuccess { confirmedBooking ->
                     _bookingFlowState.value = BookingFlowState.ConfirmedTicket(confirmedBooking)
                 }
                 .onFailure { e ->
-                    _bookingFlowState.value = BookingFlowState.Error(
-                        e.toUserFriendlyMessage("Ошибка подтверждения оплаты")
+                    _bookingFlowState.value = pending.copy(
+                        paymentError = e.toUserFriendlyMessage("Не удалось подтвердить оплату")
                     )
                 }
         }
     }
 
     fun resetBookingFlow() {
+        if ((_bookingFlowState.value as? BookingFlowState.PendingPayment)?.paying == true) return
         _bookingFlowState.value = BookingFlowState.Idle
     }
 }

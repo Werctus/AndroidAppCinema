@@ -11,6 +11,7 @@
 /build
 /graphify-out
 /cashier/build
+/shared/build
 /captures
 .externalNativeBuild
 .cxx

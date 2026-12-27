@@ -44,7 +44,7 @@ import com.example.cinemaclient.ui.auth.LoginActivity
 import com.example.cinemaclient.ui.map.CinemasMapActivity
 import com.example.cinemaclient.ui.movie.MovieDetailActivity
 import com.example.cinemaclient.ui.profile.ProfileActivity
-import com.example.cinemaclient.ui.theme.CinemaClientTheme
+import com.example.cinema.shared.ui.CinemaTheme
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            CinemaClientTheme {
+            CinemaTheme {
                 MoviesCatalogScreen(
                     viewModel = viewModel,
                     onMovieClick = { movie ->

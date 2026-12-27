@@ -1,6 +1,7 @@
 package com.example.cinemaclient.data.local
 
 import android.content.Context
+import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -15,12 +16,30 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = Constants.PREFS_NAME)
+private val obsoleteProfileKeys = listOf(
+    stringPreferencesKey("user_first_name"),
+    stringPreferencesKey("user_last_name")
+)
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = Constants.PREFS_NAME,
+    produceMigrations = {
+        listOf(object : DataMigration<Preferences> {
+            override suspend fun shouldMigrate(currentData: Preferences): Boolean =
+                obsoleteProfileKeys.any { it in currentData }
+
+            override suspend fun migrate(currentData: Preferences): Preferences =
+                currentData.toMutablePreferences().apply {
+                    obsoleteProfileKeys.forEach { remove(it) }
+                }
+
+            override suspend fun cleanUp() = Unit
+        })
+    }
+)
 
 data class UserProfileLocal(
     val email: String?,
-    val firstName: String?,
-    val lastName: String?,
     val role: String?
 )
 
@@ -34,8 +53,6 @@ class TokenManager @Inject constructor(
     private val roleKey = stringPreferencesKey(Constants.KEY_USER_ROLE)
     private val userIdKey = longPreferencesKey("user_id")
     private val emailKey = stringPreferencesKey("user_email")
-    private val firstNameKey = stringPreferencesKey("user_first_name")
-    private val lastNameKey = stringPreferencesKey("user_last_name")
 
     val authToken: Flow<String?> = context.dataStore.data.map { prefs ->
         prefs[tokenKey]?.let { cryptoManager.decrypt(it) }
@@ -46,8 +63,6 @@ class TokenManager @Inject constructor(
         userId: Long?,
         role: String?,
         email: String? = null,
-        firstName: String? = null,
-        lastName: String? = null,
         refreshToken: String? = null
     ) {
         context.dataStore.edit { prefs ->
@@ -56,8 +71,6 @@ class TokenManager @Inject constructor(
             userId?.let { prefs[userIdKey] = it }
             role?.let { prefs[roleKey] = it }
             email?.let { prefs[emailKey] = it }
-            firstName?.let { prefs[firstNameKey] = it }
-            lastName?.let { prefs[lastNameKey] = it }
         }
     }
 
@@ -77,15 +90,11 @@ class TokenManager @Inject constructor(
 
     suspend fun updateUserProfile(
         role: String?,
-        email: String?,
-        firstName: String?,
-        lastName: String?
+        email: String?
     ) {
         context.dataStore.edit { prefs ->
             role?.let { prefs[roleKey] = it }
             email?.let { prefs[emailKey] = it }
-            firstName?.let { prefs[firstNameKey] = it }
-            lastName?.let { prefs[lastNameKey] = it }
         }
     }
 
@@ -93,8 +102,6 @@ class TokenManager @Inject constructor(
         val prefs = context.dataStore.data.first()
         return UserProfileLocal(
             email = prefs[emailKey],
-            firstName = prefs[firstNameKey],
-            lastName = prefs[lastNameKey],
             role = prefs[roleKey]
         )
     }

@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
@@ -28,9 +29,14 @@ class MovieDetailViewModelTest {
         1L, "Интерстеллар", 169, "12+", "2026-11-01", "2026-12-31", "Космос", null, genres = listOf("Фантастика")
     )
     private val sampleSessions = listOf(
-        SessionDto(10L, "Интерстеллар", "Зал 1", startTime = "2026-12-10T14:00:00", price = 350.0, format = "2D", duration = 169),
-        SessionDto(11L, "Интерстеллар", "Зал IMAX", startTime = "2026-12-10T19:00:00", price = 600.0, format = "IMAX", duration = 169)
+        SessionDto(10L, "Интерстеллар", "Зал 1", startTime = "2026-12-10T14:00:00", price = 350L, format = "2D", duration = 169),
+        SessionDto(11L, "Интерстеллар", "Зал IMAX", startTime = "2026-12-10T19:00:00", price = 600L, format = "IMAX", duration = 169)
     )
+
+    @Before
+    fun stubCinemaLookup() {
+        coEvery { movieRepository.getCinemas() } returns Result.success(emptyList())
+    }
 
     @Test
     fun `loadMovieDetails loads movie and sessions`() = runTest {

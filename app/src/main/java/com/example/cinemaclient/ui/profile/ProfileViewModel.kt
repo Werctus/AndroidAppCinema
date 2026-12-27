@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.cinemaclient.data.local.UserProfileLocal
 import com.example.cinemaclient.data.model.BookingResponse
+import com.example.cinemaclient.data.model.TestCardPaymentRequest
 import com.example.cinemaclient.data.repository.AuthRepository
 import com.example.cinemaclient.data.repository.BookingRepository
 import com.example.cinemaclient.util.toUserFriendlyMessage
@@ -21,7 +22,7 @@ sealed interface ProfileUiState {
         val profile: UserProfileLocal,
         val bookings: List<BookingResponse>,
         val actionMessage: String? = null,
-        val cancellingBookingId: Long? = null
+        val updatingBookingId: Long? = null
     ) : ProfileUiState
     data class Error(val message: String) : ProfileUiState
 }
@@ -40,7 +41,7 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun loadProfileAndBookings(actionMessage: String? = null) {
-        if ((_uiState.value as? ProfileUiState.Success)?.cancellingBookingId != null) return
+        if ((_uiState.value as? ProfileUiState.Success)?.updatingBookingId != null) return
         viewModelScope.launch {
             _uiState.value = ProfileUiState.Loading
             val profile = authRepository.refreshUserProfile()
@@ -61,24 +62,53 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
-    fun confirmPayment(bookingId: Long) {
-        if ((_uiState.value as? ProfileUiState.Success)?.cancellingBookingId != null) return
+    fun payWithTestCard(bookingId: Long, payment: TestCardPaymentRequest) {
+        val current = _uiState.value as? ProfileUiState.Success ?: return
+        if (current.updatingBookingId != null) return
+        _uiState.value = current.copy(updatingBookingId = bookingId)
         viewModelScope.launch {
-            bookingRepository.confirmBooking(bookingId)
-                .onSuccess {
-                    loadProfileAndBookings("Оплата подтверждена, билет сформирован!")
+            bookingRepository.payWithTestCard(bookingId, payment)
+                .onSuccess { updatedBooking ->
+                    _uiState.update { state ->
+                        if (state !is ProfileUiState.Success) state
+                        else state.copy(
+                            bookings = state.bookings.map { if (it.id == bookingId) updatedBooking else it },
+                            updatingBookingId = null,
+                            actionMessage = "Оплата подтверждена. Билет готов."
+                        )
+                    }
                 }
                 .onFailure { e ->
-                    val current = _uiState.value as? ProfileUiState.Success ?: return@onFailure
-                    _uiState.value = current.copy(actionMessage = e.toUserFriendlyMessage("Ошибка оплаты"))
+                    _uiState.value = current.copy(actionMessage = e.toUserFriendlyMessage("Не удалось подтвердить оплату"))
+                }
+        }
+    }
+
+    fun loadBookingTicket(bookingId: Long) {
+        val current = _uiState.value as? ProfileUiState.Success ?: return
+        if (current.updatingBookingId != null) return
+        _uiState.value = current.copy(updatingBookingId = bookingId, actionMessage = null)
+        viewModelScope.launch {
+            bookingRepository.getBookingTicket(bookingId)
+                .onSuccess { ticket ->
+                    _uiState.update { state ->
+                        if (state !is ProfileUiState.Success) state
+                        else state.copy(
+                            bookings = state.bookings.map { if (it.id == bookingId) it.copy(ticket = ticket) else it },
+                            updatingBookingId = null
+                        )
+                    }
+                }
+                .onFailure { e ->
+                    _uiState.value = current.copy(actionMessage = e.toUserFriendlyMessage("Не удалось получить QR-код"))
                 }
         }
     }
 
     fun cancelBooking(bookingId: Long, bookedSeatIds: List<Long>) {
         val current = _uiState.value as? ProfileUiState.Success ?: return
-        if (bookedSeatIds.isEmpty() || current.cancellingBookingId != null) return
-        _uiState.value = current.copy(cancellingBookingId = bookingId, actionMessage = null)
+        if (bookedSeatIds.isEmpty() || current.updatingBookingId != null) return
+        _uiState.value = current.copy(updatingBookingId = bookingId, actionMessage = null)
 
         viewModelScope.launch {
             bookingRepository.cancelBookedSeats(bookingId, bookedSeatIds)
@@ -87,7 +117,7 @@ class ProfileViewModel @Inject constructor(
                         if (state !is ProfileUiState.Success) state
                         else state.copy(
                             bookings = state.bookings.map { if (it.id == bookingId) updatedBooking else it },
-                            cancellingBookingId = null,
+                            updatingBookingId = null,
                             actionMessage = if (updatedBooking.status == "CANCELLED") {
                                 "Бронирование #$bookingId отменено"
                             } else {
@@ -98,7 +128,7 @@ class ProfileViewModel @Inject constructor(
                 }
                 .onFailure { e ->
                     _uiState.update { state ->
-                        if (state is ProfileUiState.Success) state.copy(cancellingBookingId = null) else state
+                        if (state is ProfileUiState.Success) state.copy(updatingBookingId = null) else state
                     }
                     loadProfileAndBookings(e.toUserFriendlyMessage("Ошибка отмены выбранных мест"))
                 }

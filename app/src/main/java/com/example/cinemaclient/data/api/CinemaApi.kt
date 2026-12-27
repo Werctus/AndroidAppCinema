@@ -60,9 +60,10 @@ interface CinemaApi {
         @Body request: BookingRequest
     ): BookingResponse
 
-    @POST("api/bookings/{id}/confirm")
-    suspend fun confirmBooking(
-        @Path("id") bookingId: Long
+    @POST("api/bookings/{id}/test-payment")
+    suspend fun payWithTestCard(
+        @Path("id") bookingId: Long,
+        @Body payment: TestCardPaymentRequest
     ): BookingResponse
 
     @GET("api/bookings/my")

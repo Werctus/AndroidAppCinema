@@ -34,8 +34,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.cinemaclient.data.model.BookingResponse
+import com.example.cinemaclient.data.model.BookingPaymentMethod
 import com.example.cinemaclient.ui.auth.LoginActivity
-import com.example.cinemaclient.ui.theme.CinemaClientTheme
+import com.example.cinemaclient.ui.booking.TestCardPaymentDialog
+import com.example.cinemaclient.ui.booking.paymentDeadlineLabel
+import com.example.cinemaclient.ui.booking.qrPayload
+import com.example.cinemaclient.ui.booking.rememberTicketQrDownload
+import com.example.cinemaclient.ui.management.StaffPanelActivity
+import com.example.cinemaclient.ui.management.canManageCinema
+import com.example.cinema.shared.ui.CinemaTheme
 import com.example.cinemaclient.util.QrCodeHelper
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -49,7 +56,7 @@ class ProfileActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            CinemaClientTheme {
+            CinemaTheme {
                 ProfileScreen(
                     viewModel = viewModel,
                     onBackClick = { finish() },
@@ -75,9 +82,11 @@ fun ProfileScreen(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
+    val downloadTicket = rememberTicketQrDownload()
 
-    var selectedTicketBooking by remember { mutableStateOf<BookingResponse?>(null) }
+    var selectedTicketBookingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var bookingToCancelId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var bookingToPayId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     val successState = uiState as? ProfileUiState.Success
     LaunchedEffect(successState?.actionMessage) {
@@ -135,11 +144,6 @@ fun ProfileScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         item {
-                            val fullName = listOfNotNull(
-                                state.profile.firstName?.takeIf { it.isNotBlank() },
-                                state.profile.lastName?.takeIf { it.isNotBlank() }
-                            ).joinToString(" ")
-
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
@@ -172,17 +176,10 @@ fun ProfileScreen(
 
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = fullName.ifBlank { state.profile.email ?: "Пользователь" },
+                                            text = state.profile.email?.takeIf { it.isNotBlank() } ?: "Пользователь",
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold
                                         )
-                                        if (!state.profile.email.isNullOrBlank()) {
-                                            Text(
-                                                text = state.profile.email,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Surface(
                                             color = MaterialTheme.colorScheme.secondaryContainer,
@@ -208,11 +205,26 @@ fun ProfileScreen(
                         }
 
                         item {
-                            OutlinedButton(
-                                onClick = { viewModel.logoutOtherDevices() },
-                                modifier = Modifier.fillMaxWidth()
+                            Row(
+                                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("Выйти на других устройствах")
+                                OutlinedButton(
+                                    onClick = viewModel::logoutOtherDevices,
+                                    modifier = Modifier.weight(1f).fillMaxHeight()
+                                ) {
+                                    Text("Выйти на других устройствах", textAlign = TextAlign.Center)
+                                }
+                                if (canManageCinema(state.profile.role)) {
+                                    Button(
+                                        onClick = {
+                                            context.startActivity(Intent(context, StaffPanelActivity::class.java))
+                                        },
+                                        modifier = Modifier.weight(1f).fillMaxHeight()
+                                    ) {
+                                        Text("Панель управления", textAlign = TextAlign.Center)
+                                    }
+                                }
                             }
                         }
 
@@ -258,10 +270,13 @@ fun ProfileScreen(
                             items(state.bookings, key = { it.id }) { booking ->
                                 BookingHistoryCard(
                                     booking = booking,
-                                    onShowQr = { selectedTicketBooking = booking },
-                                    onPayNow = { viewModel.confirmPayment(booking.id) },
+                                    onShowQr = {
+                                        selectedTicketBookingId = booking.id
+                                        if (booking.ticket == null) viewModel.loadBookingTicket(booking.id)
+                                    },
+                                    onPayNow = { bookingToPayId = booking.id },
                                     onCancel = { bookingToCancelId = booking.id },
-                                    isCancelling = state.cancellingBookingId != null
+                                    isUpdating = state.updatingBookingId != null
                                 )
                             }
                         }
@@ -272,23 +287,27 @@ fun ProfileScreen(
     }
 
     // Диалог показа QR-кода билета
-    selectedTicketBooking?.let { booking ->
+    successState?.bookings?.firstOrNull {
+        it.id == selectedTicketBookingId && it.ticket != null && (it.status == "PENDING" || it.status == "CONFIRMED")
+    }?.let { booking ->
         val ticket = booking.ticket
+        val unpaid = booking.status == "PENDING"
         val qrBitmap = remember(ticket?.qrCode) {
             ticket?.let {
-                QrCodeHelper.generateQrBitmap("TICKET:${it.ticketNumber}|QR:${it.qrCode}", 480)
+                QrCodeHelper.generateQrBitmap(it.qrPayload(), 480)
             }
         }
 
         AlertDialog(
-            onDismissRequest = { selectedTicketBooking = null },
-            title = { Text("Билет #${booking.id}") },
+            onDismissRequest = { selectedTicketBookingId = null },
+            title = { Text(if (unpaid) "QR брони №${booking.id}" else "Билет №${booking.id}") },
             text = {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    if (unpaid) Text("Бронь ожидает оплаты. Покажите этот QR-код кассиру.")
                     if (!booking.movieTitle.isNullOrBlank()) {
                         Text(
                             text = booking.movieTitle,
@@ -319,11 +338,26 @@ fun ProfileScreen(
                     )
                 }
             },
+            dismissButton = {
+                if (ticket != null) {
+                    TextButton(onClick = { downloadTicket(ticket) }) { Text("Скачать QR-код") }
+                }
+            },
             confirmButton = {
-                Button(onClick = { selectedTicketBooking = null }) {
+                Button(onClick = { selectedTicketBookingId = null }) {
                     Text("Закрыть")
                 }
             }
+        )
+    }
+
+    successState?.bookings?.firstOrNull { it.id == bookingToPayId && it.status == "PENDING" }?.let { booking ->
+        TestCardPaymentDialog(
+            booking = booking,
+            paying = successState.updatingBookingId == booking.id,
+            paymentError = null,
+            onDismiss = { bookingToPayId = null },
+            onPay = { viewModel.payWithTestCard(booking.id, it) }
         )
     }
 
@@ -404,7 +438,7 @@ private fun BookingHistoryCard(
     onShowQr: () -> Unit,
     onPayNow: () -> Unit,
     onCancel: () -> Unit,
-    isCancelling: Boolean
+    isUpdating: Boolean
 ) {
     val (statusLabel, statusBg, statusFg) = when (booking.status.uppercase()) {
         "CONFIRMED" -> Triple("Оплачено", Color(0xFFE8F5E9), Color(0xFF2E7D32))
@@ -469,7 +503,7 @@ private fun BookingHistoryCard(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "Сумма: ${booking.totalAmount.toInt()} ₽",
+                text = "Сумма: ${booking.totalAmount} ₽",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
@@ -477,6 +511,21 @@ private fun BookingHistoryCard(
 
             val isPending = booking.status.equals("PENDING", ignoreCase = true)
             val isConfirmed = booking.status.equals("CONFIRMED", ignoreCase = true)
+            val isCardPayment = booking.paymentMethod == BookingPaymentMethod.TEST_CARD
+
+            if (isPending) {
+                booking.paymentDeadlineLabel()?.let { label ->
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                if (!isCardPayment) {
+                    Text("Оплата на кассе · Бронь №${booking.id}", style = MaterialTheme.typography.bodyMedium)
+                }
+                OutlinedButton(onClick = onShowQr, enabled = !isUpdating) { Text("Показать QR брони") }
+            }
 
             if (isPending || isConfirmed) {
                 Spacer(modifier = Modifier.height(10.dp))
@@ -484,9 +533,10 @@ private fun BookingHistoryCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (isConfirmed && booking.ticket != null) {
+                    if (isConfirmed) {
                         Button(
                             onClick = onShowQr,
+                            enabled = !isUpdating,
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
@@ -501,14 +551,14 @@ private fun BookingHistoryCard(
                     if (isPending) {
                         Button(
                             onClick = onPayNow,
-                            enabled = !isCancelling,
+                            enabled = !isUpdating,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Оплатить")
+                            Text("Оплатить картой")
                         }
                     }
                     if (booking.ticket?.admittedAt == null && booking.seats.any { it.bookedSeatId != null }) {
-                        OutlinedButton(onClick = onCancel, enabled = !isCancelling) {
+                        OutlinedButton(onClick = onCancel, enabled = !isUpdating) {
                             Text("Отменить места")
                         }
                     }

@@ -65,7 +65,10 @@ import com.example.cinemaclient.data.model.MovieDto
 import com.example.cinemaclient.data.model.SessionDto
 import com.example.cinemaclient.ui.booking.SeatSelectionActivity
 import com.example.cinemaclient.ui.map.CinemasMapActivity
-import com.example.cinemaclient.ui.theme.CinemaClientTheme
+import com.example.cinema.shared.ui.CinemaTheme
+import com.example.cinema.shared.ui.ScheduleCyan
+import com.example.cinema.shared.ui.ScheduleDateStrip
+import com.example.cinema.shared.ui.ScheduleDateTile
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -90,7 +93,7 @@ class MovieDetailActivity : ComponentActivity() {
         viewModel.loadMovieDetails(movieId)
 
         setContent {
-            CinemaClientTheme {
+            CinemaTheme {
                 Box(Modifier.fillMaxSize()) {
                     MovieDetailScreen(
                         viewModel = viewModel,
@@ -809,101 +812,28 @@ private fun MovieHeaderSection(movie: MovieDto) {
     }
 }
 
-private val ScheduleCyan = Color(0xFF06D6E8)
-
 @Composable
 private fun ScheduleDateStripCard(
     dateOptions: List<DateOption>,
     selectedDate: String?,
     onDateSelected: (String?) -> Unit
 ) {
-    val activeMonth = dateOptions
-        .firstOrNull { it.apiDate == selectedDate }?.monthName
-        ?: dateOptions.firstOrNull()?.monthName
-        ?: ""
+    val activeMonth = dateOptions.firstOrNull { it.apiDate == selectedDate }?.monthName
+        ?: dateOptions.firstOrNull()?.monthName.orEmpty()
 
-    Surface(
-        color = Color(0xFF09090B),
-        shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth()
+    ScheduleDateStrip(
+        month = activeMonth,
+        allDaysSelected = selectedDate == null,
+        onAllDaysSelected = { onDateSelected(null) }
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = activeMonth,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(dateOptions, key = { it.apiDate }) { option ->
+                ScheduleDateTile(
+                    weekday = option.dayOfWeek,
+                    dayOfMonth = option.dayOfMonth,
+                    selected = selectedDate == option.apiDate,
+                    onClick = { onDateSelected(option.apiDate) }
                 )
-
-                val isAllDays = selectedDate == null
-                Surface(
-                    color = if (isAllDays) ScheduleCyan else Color(0xFF1C1C20),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onDateSelected(null) }
-                ) {
-                    Text(
-                        text = "Все дни",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isAllDays) Color.Black else Color(0xFF9E9EA4),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(dateOptions, key = { it.apiDate }) { option ->
-                    val isSelected = selectedDate == option.apiDate
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onDateSelected(option.apiDate) }
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(56.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (isSelected) ScheduleCyan else Color.Transparent)
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = option.dayOfWeek,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (isSelected) Color.Black else Color(0xFF8E8E93)
-                                )
-                                Text(
-                                    text = option.dayOfMonth,
-                                    fontSize = 22.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isSelected) Color.Black else Color(0xFFA0A0A6)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(5.dp))
-
-                        Box(
-                            modifier = Modifier
-                                .width(26.dp)
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(if (isSelected) ScheduleCyan else Color.Transparent)
-                        )
-                    }
-                }
             }
         }
     }
@@ -1006,7 +936,7 @@ private fun SessionTileCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "от ${session.price.toInt()} ₽",
+                text = "от ${session.price} ₽",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color(0xFFB5B5BC)

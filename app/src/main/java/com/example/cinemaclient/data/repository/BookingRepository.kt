@@ -1,10 +1,13 @@
 package com.example.cinemaclient.data.repository
 
 import com.example.cinemaclient.data.api.CinemaApi
+import com.example.cinemaclient.data.model.BookingPaymentMethod
 import com.example.cinemaclient.data.model.BookingRequest
 import com.example.cinemaclient.data.model.BookingResponse
 import com.example.cinemaclient.data.model.CancelBookedSeatsRequest
 import com.example.cinemaclient.data.model.SessionSeatsResponse
+import com.example.cinemaclient.data.model.TestCardPaymentRequest
+import com.example.cinemaclient.data.model.TicketInfo
 import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -21,17 +24,23 @@ class BookingRepository @Inject constructor(
         }
     }
 
-    suspend fun createBooking(sessionId: Long, seatIds: List<Long>): Result<BookingResponse> {
+    suspend fun createBooking(
+        sessionId: Long,
+        seatIds: List<Long>,
+        paymentMethod: BookingPaymentMethod = BookingPaymentMethod.BOX_OFFICE
+    ): Result<BookingResponse> {
         return try {
-            Result.success(api.createBooking(BookingRequest(sessionId, seatIds)))
+            Result.success(api.createBooking(BookingRequest(sessionId, seatIds, paymentMethod)))
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    suspend fun confirmBooking(bookingId: Long): Result<BookingResponse> {
+    suspend fun payWithTestCard(bookingId: Long, payment: TestCardPaymentRequest): Result<BookingResponse> {
         return try {
-            Result.success(api.confirmBooking(bookingId))
+            Result.success(api.payWithTestCard(bookingId, payment))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -40,6 +49,16 @@ class BookingRepository @Inject constructor(
     suspend fun getMyBookings(): Result<List<BookingResponse>> {
         return try {
             Result.success(api.getMyBookings())
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getBookingTicket(bookingId: Long): Result<TicketInfo> {
+        return try {
+            Result.success(api.getTicket(bookingId))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }

@@ -25,11 +25,11 @@ class ProfileViewModelTest {
     private val authRepository: AuthRepository = mockk(relaxed = true)
     private val bookingRepository: BookingRepository = mockk()
 
-    private val sampleProfile = UserProfileLocal("user@test.com", "Максим", "Волков", "USER")
+    private val sampleProfile = UserProfileLocal("user@test.com", "USER")
     private val sampleBookings = listOf(
         BookingResponse(
-            id = 1L, status = "CONFIRMED", totalAmount = 700.0,
-            seats = listOf(SeatInfo(1, 1, 350.0, 11L), SeatInfo(1, 2, 350.0, 12L))
+            id = 1L, status = "CONFIRMED", totalAmount = 700L,
+            seats = listOf(SeatInfo(1, 1, 350L, 11L), SeatInfo(1, 2, 350L, 12L))
         )
     )
 
@@ -51,7 +51,7 @@ class ProfileViewModelTest {
     fun `cancelBooking sends only the selected seats and shows the updated booking`() = runTest {
         coEvery { authRepository.refreshUserProfile() } returns sampleProfile
         coEvery { bookingRepository.getMyBookings() } returns Result.success(sampleBookings)
-        val updated = sampleBookings.single().let { it.copy(totalAmount = 350.0, seats = it.seats.drop(1)) }
+        val updated = sampleBookings.single().let { it.copy(totalAmount = 350L, seats = it.seats.drop(1)) }
         coEvery { bookingRepository.cancelBookedSeats(1L, listOf(11L)) } returns Result.success(updated)
 
         val viewModel = ProfileViewModel(authRepository, bookingRepository)

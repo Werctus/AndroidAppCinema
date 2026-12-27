@@ -23,8 +23,6 @@ class AuthRepository @Inject constructor(
                 userId = response.userId,
                 role = response.role,
                 email = response.email ?: email,
-                firstName = response.firstName,
-                lastName = response.lastName,
                 refreshToken = response.refreshToken
             )
             Result.success(response)
@@ -33,14 +31,9 @@ class AuthRepository @Inject constructor(
         }
     }
 
-    suspend fun register(
-        email: String,
-        password: String,
-        firstName: String?,
-        lastName: String?
-    ): Result<UserResponse> {
+    suspend fun register(email: String, password: String): Result<UserResponse> {
         return try {
-            val response = api.register(RegisterRequest(email, password, firstName, lastName))
+            val response = api.register(RegisterRequest(email, password))
             Result.success(response)
         } catch (e: Exception) {
             Result.failure(e)
@@ -58,9 +51,7 @@ class AuthRepository @Inject constructor(
             val me = api.getMe()
             tokenManager.updateUserProfile(
                 role = me.role,
-                email = me.email,
-                firstName = me.firstName,
-                lastName = me.lastName
+                email = me.email
             )
             tokenManager.getUserProfile()
         } catch (_: Exception) {
@@ -76,8 +67,6 @@ class AuthRepository @Inject constructor(
                 userId = response.userId,
                 role = response.role,
                 email = response.email,
-                firstName = response.firstName,
-                lastName = response.lastName,
                 refreshToken = response.refreshToken
             )
             Result.success(response)

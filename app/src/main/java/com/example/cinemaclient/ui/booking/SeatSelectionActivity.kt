@@ -7,16 +7,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -24,6 +18,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,10 +27,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.cinemaclient.data.model.SeatDto
+import com.example.cinemaclient.data.model.BookingPaymentMethod
 import com.example.cinemaclient.ui.auth.LoginActivity
-import com.example.cinemaclient.ui.theme.CinemaClientTheme
+import com.example.cinema.shared.ui.CinemaTheme
 import com.example.cinemaclient.util.QrCodeHelper
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -64,7 +58,7 @@ class SeatSelectionActivity : ComponentActivity() {
         viewModel.openSession(sessionId)
 
         setContent {
-            CinemaClientTheme {
+            CinemaTheme {
                 SeatSelectionScreen(
                     viewModel = viewModel,
                     sessionId = sessionId,
@@ -90,6 +84,8 @@ fun SeatSelectionScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val bookingFlowState by viewModel.bookingFlowState.collectAsState()
+    val downloadTicket = rememberTicketQrDownload()
+    var choosePayment by rememberSaveable { mutableStateOf(false) }
 
     val successState = uiState as? SeatSelectionUiState.Success
 
@@ -149,7 +145,7 @@ fun SeatSelectionScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "${successState.totalPrice.toInt()} ₽",
+                                text = "${successState.totalPrice} ₽",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -157,7 +153,7 @@ fun SeatSelectionScreen(
                         }
 
                         Button(
-                            onClick = { viewModel.createBooking() },
+                            onClick = { choosePayment = true },
                             enabled = !successState.isSubmitting,
                             modifier = Modifier.height(48.dp)
                         ) {
@@ -201,10 +197,6 @@ fun SeatSelectionScreen(
                 }
 
                 is SeatSelectionUiState.Success -> {
-                    val seatsByRow = remember(state.data.seats) {
-                        state.data.seats.groupBy { it.rowNumber }.toSortedMap()
-                    }
-
                     Column(
                         modifier = Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -232,53 +224,43 @@ fun SeatSelectionScreen(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        if (seatsByRow.isEmpty()) {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("Схема мест для этого зала не настроена")
-                            }
-                        } else {
-                            // Сетка мест с горизонтальным скроллом для широких залов
-                            val horizontalScrollState = rememberScrollState()
-                            LazyColumn(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .horizontalScroll(horizontalScrollState),
-                                contentPadding = PaddingValues(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(seatsByRow.entries.toList(), key = { it.key }) { (rowNum, rowSeats) ->
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = "Р$rowNum",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.width(28.dp),
-                                            textAlign = TextAlign.End
-                                        )
-                                        rowSeats.sortedBy { it.seatNumber }.forEach { seat ->
-                                            SeatItem(
-                                                seat = seat,
-                                                isSelected = seat.id in state.selectedSeatIds,
-                                                onClick = { viewModel.toggleSeat(seat) }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        BookingSeatMap(
+                            seats = state.data.seats,
+                            selectedSeatIds = state.selectedSeatIds,
+                            onSeatClick = viewModel::toggleSeat
+                        )
                     }
                 }
             }
         }
     }
 
-    // Диалоги оплаты и показа билета с QR-кодом
+    if (choosePayment) {
+        AlertDialog(
+            onDismissRequest = { choosePayment = false },
+            title = { Text("Как вы хотите оплатить билеты?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            choosePayment = false
+                            viewModel.createBooking(BookingPaymentMethod.BOX_OFFICE)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("На кассе кинотеатра") }
+                    Button(
+                        onClick = {
+                            choosePayment = false
+                            viewModel.createBooking(BookingPaymentMethod.TEST_CARD)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Онлайн картой") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choosePayment = false }) { Text("Отмена") } }
+        )
+    }
+
     when (val flow = bookingFlowState) {
         is BookingFlowState.AuthRequired -> {
             AlertDialog(
@@ -304,41 +286,31 @@ fun SeatSelectionScreen(
         }
 
         is BookingFlowState.PendingPayment -> {
-            AlertDialog(
-                onDismissRequest = { viewModel.resetBookingFlow() },
-                title = { Text("Бронь #${flow.booking.id} создана") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Мест выбрано: ${flow.booking.seats.size}")
-                        Text(
-                            text = "К оплате: ${flow.booking.totalAmount.toInt()} ₽",
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Бронь удерживается 15 минут. Вы можете оплатить её прямо сейчас и получить QR-билет.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            if (flow.booking.paymentMethod == BookingPaymentMethod.TEST_CARD) {
+                TestCardPaymentDialog(
+                    booking = flow.booking,
+                    paying = flow.paying,
+                    paymentError = flow.paymentError,
+                    onDismiss = viewModel::resetBookingFlow,
+                    onPay = { viewModel.payWithTestCard(flow.booking.id, it) }
+                )
+            } else {
+                AlertDialog(
+                    onDismissRequest = viewModel::resetBookingFlow,
+                    title = { Text("Бронь #${flow.booking.id} создана") },
+                    text = { Text("Назовите номер бронирования кассиру. Места удерживаются до начала сеанса.") },
+                    confirmButton = {
+                        Button(onClick = viewModel::resetBookingFlow) { Text("Готово") }
                     }
-                },
-                confirmButton = {
-                    Button(onClick = { viewModel.confirmPayment(flow.booking.id) }) {
-                        Text("Оплатить сейчас")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { viewModel.resetBookingFlow() }) {
-                        Text("Оплатить позже")
-                    }
-                }
-            )
+                )
+            }
         }
 
         is BookingFlowState.ConfirmedTicket -> {
             val ticket = flow.booking.ticket
             val qrBitmap = remember(ticket?.qrCode) {
                 ticket?.let {
-                    QrCodeHelper.generateQrBitmap("TICKET:${it.ticketNumber}|QR:${it.qrCode}", 480)
+                    QrCodeHelper.generateQrBitmap(it.qrPayload(), 480)
                 }
             }
 
@@ -382,6 +354,11 @@ fun SeatSelectionScreen(
                             textAlign = TextAlign.Center,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                },
+                dismissButton = {
+                    if (ticket != null) {
+                        TextButton(onClick = { downloadTicket(ticket) }) { Text("Скачать QR-код") }
                     }
                 },
                 confirmButton = {
@@ -441,54 +418,5 @@ private fun LegendItem(color: Color, borderColor: Color, label: String) {
         )
         Spacer(modifier = Modifier.width(4.dp))
         Text(text = label, style = MaterialTheme.typography.labelSmall)
-    }
-}
-
-@Composable
-private fun SeatItem(
-    seat: SeatDto,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    val isVip = seat.seatType.equals("VIP", ignoreCase = true)
-
-    val backgroundColor = when {
-        !seat.isAvailable -> MaterialTheme.colorScheme.surfaceVariant
-        isSelected -> MaterialTheme.colorScheme.primary
-        isVip -> Color(0xFFFFF8E1)
-        else -> MaterialTheme.colorScheme.surface
-    }
-
-    val contentColor = when {
-        !seat.isAvailable -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-        isSelected -> MaterialTheme.colorScheme.onPrimary
-        isVip -> Color(0xFF8D6E00)
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-
-    val borderStroke = when {
-        !seat.isAvailable -> null
-        isSelected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-        isVip -> BorderStroke(1.5.dp, Color(0xFFFFB300))
-        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-    }
-
-    Surface(
-        modifier = Modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(enabled = seat.isAvailable, onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
-        color = backgroundColor,
-        border = borderStroke
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = if (seat.isAvailable) seat.seatNumber.toString() else "✕",
-                color = contentColor,
-                fontSize = 12.sp,
-                fontWeight = if (isSelected || isVip) FontWeight.Bold else FontWeight.Medium
-            )
-        }
     }
 }

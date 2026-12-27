@@ -1,5 +1,7 @@
 package com.example.cinemaclient.di
 
+import android.util.Log
+import com.example.cinemaclient.BuildConfig
 import com.example.cinemaclient.data.api.CinemaApi
 import com.example.cinemaclient.util.Constants
 import dagger.Module
@@ -7,9 +9,10 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Invocation
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
 
@@ -26,9 +29,24 @@ object NetworkModule {
         OkHttpClient.Builder()
             .addInterceptor(authInterceptor)
             .authenticator(tokenAuthenticator)
-            .addInterceptor(HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.BODY
-            })
+            .apply {
+                if (BuildConfig.DEBUG) {
+                    addInterceptor { chain ->
+                        val request = chain.request()
+                        val operation = request.tag(Invocation::class.java)?.method()?.name ?: "request"
+                        val started = System.nanoTime()
+                        try {
+                            chain.proceed(request).also { response ->
+                                val duration = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+                                Log.d("CinemaApi", "$operation status=${response.code} duration=${duration}ms")
+                            }
+                        } catch (error: IOException) {
+                            Log.w("CinemaApi", "$operation network error (${error.javaClass.simpleName})")
+                            throw error
+                        }
+                    }
+                }
+            }
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()

@@ -1,6 +1,0 @@
-allprojects {
-    tasks.withType(Test).configureEach {
-        maxHeapSize = '192m'
-        minHeapSize = '32m'
-    }
-}

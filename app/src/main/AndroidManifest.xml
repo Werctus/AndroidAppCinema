@@ -50,6 +50,12 @@
             android:name=".ui.profile.ProfileActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".ui.management.StaffPanelActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Карта кинотеатров -->
         <activity
             android:name=".ui.map.CinemasMapActivity"

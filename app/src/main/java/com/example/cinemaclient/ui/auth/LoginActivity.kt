@@ -11,22 +11,18 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.cinemaclient.ui.main.MainActivity
-import com.example.cinemaclient.ui.theme.CinemaClientTheme
+import com.example.cinema.shared.ui.CinemaAuthHeading
+import com.example.cinema.shared.ui.CinemaPasswordField
+import com.example.cinema.shared.ui.CinemaTheme
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -42,7 +38,7 @@ class LoginActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
-            CinemaClientTheme {
+            CinemaTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     AuthScreen(viewModel = viewModel, onSignedIn = ::finishSignIn)
                 }
@@ -70,9 +66,6 @@ fun AuthScreen(viewModel: LoginViewModel, onSignedIn: () -> Unit) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
-    var firstName by remember { mutableStateOf("") }
-    var lastName by remember { mutableStateOf("") }
-    var passwordVisible by remember { mutableStateOf(false) }
 
     val loginState by viewModel.loginState.collectAsState()
 
@@ -95,44 +88,9 @@ fun AuthScreen(viewModel: LoginViewModel, onSignedIn: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(
-            imageVector = Icons.Default.Movie,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(64.dp)
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Text(
-            text = if (isRegisterMode) "Регистрация" else "Вход в Кинотеатр",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold
-        )
+        CinemaAuthHeading(if (isRegisterMode) "Регистрация" else "Вход в Кинотеатр")
 
         Spacer(modifier = Modifier.height(24.dp))
-
-        if (isRegisterMode) {
-            OutlinedTextField(
-                value = firstName,
-                onValueChange = { firstName = it },
-                label = { Text("Имя") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            OutlinedTextField(
-                value = lastName,
-                onValueChange = { lastName = it },
-                label = { Text("Фамилия") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-        }
 
         OutlinedTextField(
             value = email,
@@ -145,22 +103,10 @@ fun AuthScreen(viewModel: LoginViewModel, onSignedIn: () -> Unit) {
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        OutlinedTextField(
+        CinemaPasswordField(
             value = password,
             onValueChange = { password = it },
-            label = { Text("Пароль") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            trailingIcon = {
-                IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                    Icon(
-                        imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                        contentDescription = if (passwordVisible) "Скрыть пароль" else "Показать пароль"
-                    )
-                }
-            }
+            modifier = Modifier.fillMaxWidth()
         )
 
         if (isRegisterMode) {
@@ -195,7 +141,7 @@ fun AuthScreen(viewModel: LoginViewModel, onSignedIn: () -> Unit) {
                         Toast.makeText(context, "Пароли не совпадают", Toast.LENGTH_SHORT).show()
                         return@Button
                     }
-                    viewModel.register(trimmedEmail, password, firstName, lastName)
+                    viewModel.register(trimmedEmail, password)
                 } else {
                     if (password.isBlank()) {
                         Toast.makeText(context, "Введите пароль", Toast.LENGTH_SHORT).show()

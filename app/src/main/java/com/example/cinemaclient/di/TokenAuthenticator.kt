@@ -45,8 +45,6 @@ class TokenAuthenticator @Inject constructor(
                     userId = refreshed.userId,
                     role = refreshed.role,
                     email = refreshed.email,
-                    firstName = refreshed.firstName,
-                    lastName = refreshed.lastName,
                     refreshToken = refreshed.refreshToken
                 )
             }

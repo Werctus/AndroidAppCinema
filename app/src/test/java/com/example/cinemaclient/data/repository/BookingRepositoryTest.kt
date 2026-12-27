@@ -17,7 +17,7 @@ class BookingRepositoryTest {
 
     @Test
     fun `getSessionSeats returns success result when api succeeds`() = runTest {
-        val expected = SessionSeatsResponse(1L, 2L, "Фильм", 3L, "Зал 1", startTime = "2026-12-10T18:00:00", basePrice = 300.0, format = "2D", totalRows = 5, totalSeats = 50, seats = emptyList())
+        val expected = SessionSeatsResponse(1L, 2L, "Фильм", 3L, "Зал 1", startTime = "2026-12-10T18:00:00", basePrice = 300L, format = "2D", totalRows = 5, totalSeats = 50, seats = emptyList())
         coEvery { api.getSessionSeats(1L) } returns expected
 
         val result = repository.getSessionSeats(1L)

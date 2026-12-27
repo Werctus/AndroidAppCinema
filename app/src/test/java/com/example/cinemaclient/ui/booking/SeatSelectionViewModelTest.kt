@@ -1,5 +1,8 @@
 package com.example.cinemaclient.ui.booking
 
+import com.example.cinemaclient.data.model.BookingPaymentMethod
+import com.example.cinemaclient.data.model.TestCardPaymentRequest
+
 import androidx.lifecycle.SavedStateHandle
 import com.example.cinemaclient.MainDispatcherRule
 import com.example.cinemaclient.data.model.BookingResponse
@@ -28,9 +31,9 @@ class SeatSelectionViewModelTest {
     private val bookingRepository: BookingRepository = mockk()
     private val authRepository: AuthRepository = mockk()
 
-    private val seatStandardFree = SeatDto(101L, 1, 1, "STANDARD", 350.0, true)
-    private val seatStandardOccupied = SeatDto(102L, 1, 2, "STANDARD", 350.0, false)
-    private val seatVipFree = SeatDto(103L, 2, 1, "VIP", 525.0, true)
+    private val seatStandardFree = SeatDto(101L, 1, 1, "STANDARD", 350L, true)
+    private val seatStandardOccupied = SeatDto(102L, 1, 2, "STANDARD", 350L, false)
+    private val seatVipFree = SeatDto(103L, 2, 1, "VIP", 525L, true)
 
     private val sampleSessionSeats = SessionSeatsResponse(
         sessionId = 10L,
@@ -39,7 +42,7 @@ class SeatSelectionViewModelTest {
         hallId = 1L,
         hallName = "Зал 1",
         startTime = "2026-12-10T19:00:00",
-        basePrice = 350.0,
+        basePrice = 350L,
         format = "2D",
         totalRows = 2,
         totalSeats = 3,
@@ -59,16 +62,17 @@ class SeatSelectionViewModelTest {
 
         val state = viewModel.uiState.value as SeatSelectionUiState.Success
         assertEquals(setOf(101L, 103L), state.selectedSeatIds)
-        assertEquals(875.0, state.totalPrice, 0.01)
+        assertEquals(875L, state.totalPrice)
     }
 
     @Test
-    fun `createBooking and confirmPayment transition flow to ConfirmedTicket`() = runTest {
+    fun `test card payment returns a confirmed ticket`() = runTest {
         val pendingBooking = BookingResponse(
             id = 55L,
             status = "PENDING",
-            totalAmount = 350.0,
-            seats = listOf(SeatInfo(1, 1, 350.0))
+            totalAmount = 350L,
+            seats = listOf(SeatInfo(1, 1, 350L)),
+            paymentMethod = BookingPaymentMethod.TEST_CARD
         )
         val confirmedBooking = pendingBooking.copy(
             status = "CONFIRMED",
@@ -77,17 +81,18 @@ class SeatSelectionViewModelTest {
 
         coEvery { authRepository.getToken() } returns "jwt-token-123"
         coEvery { bookingRepository.getSessionSeats(10L) } returns Result.success(sampleSessionSeats)
-        coEvery { bookingRepository.createBooking(10L, listOf(101L)) } returns Result.success(pendingBooking)
-        coEvery { bookingRepository.confirmBooking(55L) } returns Result.success(confirmedBooking)
+        val payment = TestCardPaymentRequest(16, 12, 2099)
+        coEvery { bookingRepository.createBooking(10L, listOf(101L), BookingPaymentMethod.TEST_CARD) } returns Result.success(pendingBooking)
+        coEvery { bookingRepository.payWithTestCard(55L, payment) } returns Result.success(confirmedBooking)
 
         val viewModel = SeatSelectionViewModel(bookingRepository, authRepository, SavedStateHandle())
         viewModel.loadSeats(10L)
         viewModel.toggleSeat(seatStandardFree)
-        viewModel.createBooking()
+        viewModel.createBooking(BookingPaymentMethod.TEST_CARD)
 
         assertTrue(viewModel.bookingFlowState.value is BookingFlowState.PendingPayment)
 
-        viewModel.confirmPayment(55L)
+        viewModel.payWithTestCard(55L, payment)
         val finalFlow = viewModel.bookingFlowState.value
         assertTrue(finalFlow is BookingFlowState.ConfirmedTicket)
         assertEquals("KINO-20261210-ABCD", (finalFlow as BookingFlowState.ConfirmedTicket).booking.ticket?.ticketNumber)
@@ -112,8 +117,8 @@ class SeatSelectionViewModelTest {
         coEvery { authRepository.getToken() } returnsMany listOf(null, "signed-in-token")
         coEvery { bookingRepository.getSessionSeats(10L) } returns Result.success(sampleSessionSeats)
         val booking = BookingResponse(
-            id = 56L, status = "PENDING", totalAmount = 875.0,
-            seats = listOf(SeatInfo(1, 1, 350.0), SeatInfo(2, 1, 525.0))
+            id = 56L, status = "PENDING", totalAmount = 875L,
+            seats = listOf(SeatInfo(1, 1, 350L), SeatInfo(2, 1, 525L))
         )
         coEvery { bookingRepository.createBooking(10L, listOf(101L, 103L)) } returns Result.success(booking)
 
@@ -154,7 +159,7 @@ class SeatSelectionViewModelTest {
         restored.openSession(10L)
         restored.onSignInResult(signedIn = true)
 
-        coVerify(exactly = 0) { bookingRepository.createBooking(any(), any()) }
+        coVerify(exactly = 0) { bookingRepository.createBooking(any(), any(), any()) }
         assertEquals(setOf(101L), (restored.uiState.value as SeatSelectionUiState.Success).selectedSeatIds)
         assertTrue(restored.bookingFlowState.value is BookingFlowState.Error)
     }

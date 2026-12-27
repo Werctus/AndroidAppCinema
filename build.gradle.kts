@@ -2,4 +2,17 @@
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.kotlin.compose) apply false
+    alias(libs.plugins.dokka)
+}
+
+dokka {
+    dokkaPublications.html {
+        moduleName.set("Cinema Android")
+    }
+}
+
+dependencies {
+    dokka(project(":app"))
+    dokka(project(":cashier"))
+    dokka(project(":shared"))
 }

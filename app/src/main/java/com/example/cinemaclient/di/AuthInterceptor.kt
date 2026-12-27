@@ -16,8 +16,9 @@ class AuthInterceptor @Inject constructor(
         val originalRequest = chain.request()
         val path = originalRequest.url.encodedPath
 
-        // Не добавляем токен на публичные эндпоинты и эндпоинты авторизации
-        if (path.startsWith("/api/auth/") || path.startsWith("/api/public/")) {
+        if (path == "/api/auth/login" || path == "/api/auth/register" ||
+            path == "/api/auth/refresh" || path.startsWith("/api/public/")
+        ) {
             return chain.proceed(originalRequest)
         }
 

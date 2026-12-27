@@ -35,7 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.cinemaclient.data.model.CinemaDto
-import com.example.cinemaclient.ui.theme.CinemaClientTheme
+import com.example.cinema.shared.ui.CinemaTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
 import org.osmdroid.config.Configuration
@@ -79,7 +79,7 @@ class CinemasMapActivity : ComponentActivity() {
         val initialCinemaName = intent.getStringExtra(EXTRA_CINEMA_NAME)
 
         setContent {
-            CinemaClientTheme {
+            CinemaTheme {
                 CinemasMapScreen(
                     viewModel = viewModel,
                     initialCinemaId = initialCinemaId,

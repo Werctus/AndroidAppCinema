@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "CinemaClient"
 include(":app")
 include(":cashier")
+include(":shared")

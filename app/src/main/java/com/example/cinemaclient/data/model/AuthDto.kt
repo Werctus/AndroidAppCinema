@@ -7,9 +7,7 @@ data class LoginRequest(
 
 data class RegisterRequest(
     val email: String,
-    val password: String,
-    val firstName: String?,
-    val lastName: String?
+    val password: String
 )
 
 data class AuthResponse(
@@ -17,9 +15,7 @@ data class AuthResponse(
     val refreshToken: String? = null,
     val userId: Long?,
     val role: String?,
-    val email: String? = null,
-    val firstName: String? = null,
-    val lastName: String? = null
+    val email: String? = null
 )
 
 data class RefreshTokenRequest(
@@ -29,7 +25,5 @@ data class RefreshTokenRequest(
 data class UserResponse(
     val id: Long,
     val email: String,
-    val firstName: String?,
-    val lastName: String?,
     val role: String?
 )

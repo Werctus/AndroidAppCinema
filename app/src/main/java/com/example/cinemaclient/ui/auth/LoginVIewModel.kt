@@ -42,15 +42,13 @@ class LoginViewModel @Inject constructor(
         }
     }
 
-    fun register(email: String, password: String, firstName: String?, lastName: String?) {
+    fun register(email: String, password: String) {
         viewModelScope.launch {
             _loginState.value = LoginUiState.Loading
 
             authRepository.register(
                 email = email.trim(),
-                password = password,
-                firstName = firstName?.trim()?.takeIf { it.isNotEmpty() },
-                lastName = lastName?.trim()?.takeIf { it.isNotEmpty() }
+                password = password
             ).onSuccess {
                 // После успешной регистрации сразу выполняем вход
                 login(email, password)
